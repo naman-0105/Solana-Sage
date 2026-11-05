@@ -32,6 +32,7 @@ export const Dashboard = () => {
 
   const [bookingTab, setBookingTab] = useState<'upcoming' | 'past'>('upcoming')
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [upcomingCount, setUpcomingCount] = useState(0)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -71,6 +72,9 @@ export const Dashboard = () => {
       setBookings(bookingsRes.bookings)
       setNextCursor(bookingsRes.nextCursor)
       setHasMore(bookingsRes.hasMore)
+      if (bookingTab === 'upcoming') {
+        setUpcomingCount(bookingsRes.total)
+      }
       setEvents(fetchedEvents)
     } catch {
       if (currentRequestId !== requestIdRef.current) return
@@ -328,8 +332,6 @@ export const Dashboard = () => {
     const dd = String(dayNumber).padStart(2, '0')
     return `${year}-${mm}-${dd}`
   }
-
-  const upcomingCount = bookings.filter((b) => b.status === 'CONFIRMED').length
 
   return (
     <AppLayout>

@@ -66,47 +66,50 @@ export const getBookings = async (req, res, next) => {
       }
     }
 
-    const rows = await prisma.booking.findMany({
-      where,
-      take: pageLimit + 1,
+    const [rows, total] = await Promise.all([
+      prisma.booking.findMany({
+        where,
+        take: pageLimit + 1,
 
-      ...(cursor && {
-        cursor: { id: cursor },
-        skip: 1,
+        ...(cursor && {
+          cursor: { id: cursor },
+          skip: 1,
+        }),
+
+        select: {
+          id: true,
+          token: true,
+          guestName: true,
+          guestEmail: true,
+          startTime: true,
+          endTime: true,
+          status: true,
+          createdAt: true,
+          eventType: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              durationMin: true,
+              location: true,
+            },
+          },
+          answers: {
+            select: {
+              id: true,
+              label: true,
+              value: true,
+            },
+          },
+        },
+
+        orderBy: [
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
       }),
-
-      select: {
-        id: true,
-        token: true,
-        guestName: true,
-        guestEmail: true,
-        startTime: true,
-        endTime: true,
-        status: true,
-        createdAt: true,
-        eventType: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            durationMin: true,
-            location: true,
-          },
-        },
-        answers: {
-          select: {
-            id: true,
-            label: true,
-            value: true,
-          },
-        },
-      },
-
-      orderBy: [
-        { createdAt: 'desc' },
-        { id: 'desc' },
-      ],
-    })
+      prisma.booking.count({ where }),
+    ])
 
     const hasMore = rows.length > pageLimit
 
@@ -122,6 +125,7 @@ export const getBookings = async (req, res, next) => {
       bookings,
       nextCursor,
       hasMore,
+      total,
     })
   } catch (error) {
     next(error)

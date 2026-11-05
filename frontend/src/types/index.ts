@@ -169,5 +169,6 @@ export interface BookingsResponse {
   bookings: Booking[]
   nextCursor: string | null
   hasMore: boolean
+  total: number
 }
 
