@@ -44,6 +44,28 @@ export const getBookings = async (req, res, next) => {
       where.endTime = { lt: now }
     }
 
+    if (cursor !== undefined && cursor !== '') {
+      let cursorBooking
+      try {
+        cursorBooking = await prisma.booking.findFirst({
+          where: {
+            id: cursor,
+            hostId: req.user.id,
+          },
+          select: { id: true },
+        })
+      } catch (error) {
+        if (error.code === 'P2023') {
+          return res.status(400).json({ error: 'Invalid cursor parameter.' })
+        }
+        throw error
+      }
+
+      if (!cursorBooking) {
+        return res.status(400).json({ error: 'Invalid cursor parameter.' })
+      }
+    }
+
     const rows = await prisma.booking.findMany({
       where,
       take: pageLimit + 1,

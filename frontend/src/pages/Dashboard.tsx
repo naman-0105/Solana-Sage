@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { AppLayout } from '../components/AppLayout'
@@ -32,8 +32,12 @@ export const Dashboard = () => {
 
   const [bookingTab, setBookingTab] = useState<'upcoming' | 'past'>('upcoming')
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [events, setEvents] = useState<EventType[]>([])
   const [loadingBookings, setLoadingBookings] = useState(true)
+  const requestIdRef = useRef(0)
   const [cancellingId, setCancellingId] = useState<string | null>(null)
   const [confirmingCancelId, setConfirmingCancelId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -49,18 +53,70 @@ export const Dashboard = () => {
   const [rescheduleError, setRescheduleError] = useState<string | null>(null)
 
   const loadDashboardData = async () => {
+    const currentRequestId = ++requestIdRef.current
     try {
       setLoadingBookings(true)
-      const [fetchedBookings, fetchedEvents] = await Promise.all([
-        bookingService.getBookings({ type: bookingTab }),
+      setLoadingMore(false)
+      setBookings([])
+      setNextCursor(null)
+      setHasMore(false)
+
+      const [bookingsRes, fetchedEvents] = await Promise.all([
+        bookingService.getBookings({ type: bookingTab, limit: 10 }),
         eventService.getEvents(),
       ])
-      setBookings(fetchedBookings)
+
+      if (currentRequestId !== requestIdRef.current) return
+
+      setBookings(bookingsRes.bookings)
+      setNextCursor(bookingsRes.nextCursor)
+      setHasMore(bookingsRes.hasMore)
       setEvents(fetchedEvents)
     } catch {
+      if (currentRequestId !== requestIdRef.current) return
       setBookings([])
+      setNextCursor(null)
+      setHasMore(false)
     } finally {
-      setLoadingBookings(false)
+      if (currentRequestId === requestIdRef.current) {
+        setLoadingBookings(false)
+      }
+    }
+  }
+
+  const handleLoadMore = async () => {
+    if (!hasMore || !nextCursor || loadingMore || loadingBookings) return
+    const currentRequestId = requestIdRef.current
+
+    try {
+      setLoadingMore(true)
+      setActionError(null)
+      const bookingsRes = await bookingService.getBookings({
+        type: bookingTab,
+        limit: 10,
+        cursor: nextCursor,
+      })
+
+      if (currentRequestId !== requestIdRef.current) return
+
+      setBookings((prev) => {
+        const existingIds = new Set(prev.map((b) => b.id))
+        const newBookings = bookingsRes.bookings.filter((b) => !existingIds.has(b.id))
+        return [...prev, ...newBookings]
+      })
+      setNextCursor(bookingsRes.nextCursor)
+      setHasMore(bookingsRes.hasMore)
+    } catch (err: unknown) {
+      if (currentRequestId !== requestIdRef.current) return
+      if (err instanceof Error) {
+        setActionError(err.message)
+      } else {
+        setActionError('Failed to load more bookings')
+      }
+    } finally {
+      if (currentRequestId === requestIdRef.current) {
+        setLoadingMore(false)
+      }
     }
   }
 
@@ -559,6 +615,19 @@ export const Dashboard = () => {
                   </div>
                 )
               })}
+            </div>
+          )}
+
+          {!loadingBookings && bookings.length > 0 && hasMore && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={loadingMore}
+                className="text-xs font-medium text-neutral-700 hover:text-neutral-900 border border-neutral-200 hover:border-neutral-400 bg-white px-4 py-2 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+              >
+                {loadingMore ? 'Loading more...' : 'Load More'}
+              </button>
             </div>
           )}
         </div>

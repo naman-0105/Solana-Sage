@@ -3,10 +3,17 @@ import type { Booking, BookingsResponse, BookingResponse } from '../types'
 const API_BASE = '/api/bookings'
 
 export const bookingService = {
-  async getBookings(params?: { type?: 'upcoming' | 'past'; status?: string }): Promise<Booking[]> {
+  async getBookings(params?: {
+    type?: 'upcoming' | 'past'
+    status?: string
+    limit?: number
+    cursor?: string
+  }): Promise<BookingsResponse> {
     const query = new URLSearchParams()
     if (params?.type) query.append('type', params.type)
     if (params?.status) query.append('status', params.status)
+    if (params?.limit !== undefined) query.append('limit', String(params.limit))
+    if (params?.cursor) query.append('cursor', params.cursor)
 
     const url = query.toString() ? `${API_BASE}?${query.toString()}` : API_BASE
 
@@ -17,7 +24,7 @@ export const bookingService = {
     if (!res.ok) {
       throw new Error((json as unknown as { error: string }).error || 'Failed to fetch bookings')
     }
-    return json.bookings
+    return json
   },
 
   async getBookingById(id: string): Promise<Booking> {
