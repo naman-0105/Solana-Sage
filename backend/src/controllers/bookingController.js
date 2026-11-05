@@ -1,10 +1,33 @@
 import prisma from '../db/prisma.js'
 import { checkBookingLimits } from '../services/slotService.js'
 
+const DEFAULT_LIMIT = 10
+const MAX_LIMIT = 100
+
 export const getBookings = async (req, res, next) => {
   try {
-    const { status, type } = req.query
+    const { status, type, limit, cursor } = req.query
     const now = new Date()
+
+    let pageLimit = DEFAULT_LIMIT
+
+    if (limit !== undefined && limit !== '') {
+      if (typeof limit !== 'string' || !/^\d+$/.test(limit)) {
+        return res.status(400).json({
+          error: 'Invalid limit parameter. Must be a positive integer.',
+        })
+      }
+
+      const parsedLimit = parseInt(limit, 10)
+
+      if (parsedLimit <= 0) {
+        return res.status(400).json({
+          error: 'Invalid limit parameter. Must be a positive integer.',
+        })
+      }
+
+      pageLimit = Math.min(parsedLimit, MAX_LIMIT)
+    }
 
     const where = {
       hostId: req.user.id,
@@ -21,8 +44,15 @@ export const getBookings = async (req, res, next) => {
       where.endTime = { lt: now }
     }
 
-    const bookings = await prisma.booking.findMany({
+    const rows = await prisma.booking.findMany({
       where,
+      take: pageLimit + 1,
+
+      ...(cursor && {
+        cursor: { id: cursor },
+        skip: 1,
+      }),
+
       select: {
         id: true,
         token: true,
@@ -49,12 +79,28 @@ export const getBookings = async (req, res, next) => {
           },
         },
       },
-      orderBy: {
-        startTime: type === 'past' ? 'desc' : 'asc',
-      },
+
+      orderBy: [
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ],
     })
 
-    return res.status(200).json({ bookings })
+    const hasMore = rows.length > pageLimit
+
+    const bookings = hasMore
+      ? rows.slice(0, pageLimit)
+      : rows
+
+    const nextCursor = hasMore
+      ? bookings[bookings.length - 1].id
+      : null
+
+    return res.status(200).json({
+      bookings,
+      nextCursor,
+      hasMore,
+    })
   } catch (error) {
     next(error)
   }
@@ -126,11 +172,30 @@ export const cancelBooking = async (req, res, next) => {
       return res.status(400).json({ error: 'Booking is already cancelled' })
     }
 
+
     const updatedBooking = await prisma.$transaction(async (tx) => {
-      const b = await tx.booking.update({
-        where: { id },
+
+      const result = await tx.booking.updateMany({
+        where: {
+          id,
+          hostId: req.user.id,
+          status: booking.status,
+        },
         data: {
           status: 'CANCELLED',
+        },
+      })
+
+      if (result.count === 0) {
+        const err = new Error('Booking is already cancelled or has been modified')
+        err.statusCode = 409
+        throw err
+      }
+
+      const b = await tx.booking.findFirst({
+        where: {
+          id,
+          hostId: req.user.id,
         },
         select: {
           id: true,
