@@ -5,9 +5,9 @@ const resendClient = process.env.RESEND_API_KEY
   : null
 
 const sendEmail = async ({ to, subject, html }) => {
-  let from = process.env.EMAIL_FROM || 'InTime <onboarding@resend.dev>'
+  let from = process.env.EMAIL_FROM || 'BookTime <onboarding@resend.dev>'
   if (from && !from.includes('<') && from.includes('@')) {
-    from = `InTime <${from}>`
+    from = `BookTime <${from}>`
   }
 
   if (resendClient) {
@@ -216,7 +216,7 @@ export const sendOutboxEmail = async ({ type, recipient, payload }) => {
             📅 Add to Google Calendar
           </a>
         </div>
-        <p style="font-size: 14px; color: #6b7280;">View this meeting on your <a href="${clientUrl}/dashboard" style="color: #2563eb; text-decoration: underline;">InTime Dashboard</a>.</p>
+        <p style="font-size: 14px; color: #52525b;">View this meeting on your <a href="${clientUrl}/dashboard" style="color: #2563eb; text-decoration: underline;">BookTime Dashboard</a>.</p>
       </div>
     `
   } else if (type === 'BOOKING_RESCHEDULED_GUEST') {
@@ -271,7 +271,7 @@ export const sendOutboxEmail = async ({ type, recipient, payload }) => {
             Update on Google Calendar
           </a>
         </div>
-        <p style="font-size: 14px; color: #6b7280;">View this meeting on your <a href="${clientUrl}/dashboard" style="color: #2563eb; text-decoration: underline;">InTime Dashboard</a>.</p>
+        <p style="font-size: 14px; color: #52525b;">View this meeting on your <a href="${clientUrl}/dashboard" style="color: #2563eb; text-decoration: underline;">BookTime Dashboard</a>.</p>
       </div>
     `
   } else if (type === 'BOOKING_CANCELLED_GUEST') {
@@ -287,7 +287,7 @@ export const sendOutboxEmail = async ({ type, recipient, payload }) => {
           ${locationHtml}
           <p style="margin: 0;"><strong>Host:</strong> ${host.name}</p>
         </div>
-        <p style="font-size: 14px; color: #6b7280;">If you wish to reschedule, visit <a href="${clientUrl}" style="color: #2563eb; text-decoration: underline;">InTime</a>.</p>
+        <p style="font-size: 14px; color: #52525b;">If you wish to reschedule, visit <a href="${clientUrl}" style="color: #2563eb; text-decoration: underline;">BookTime</a>.</p>
       </div>
     `
   } else if (type === 'BOOKING_CANCELLED_HOST') {
@@ -303,7 +303,7 @@ export const sendOutboxEmail = async ({ type, recipient, payload }) => {
           ${locationHtml}
           <p style="margin: 0;"><strong>Guest:</strong> ${booking.guestName} (${booking.guestEmail})</p>
         </div>
-        <p style="font-size: 14px; color: #6b7280;">View all bookings on your <a href="${clientUrl}/dashboard" style="color: #2563eb; text-decoration: underline;">Dashboard</a>.</p>
+        <p style="font-size: 14px; color: #52525b;">View all meetings on your <a href="${clientUrl}/dashboard" style="color: #2563eb; text-decoration: underline;">BookTime Dashboard</a>.</p>
       </div>
     `
   } else {

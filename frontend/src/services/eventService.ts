@@ -9,7 +9,7 @@ export const eventService = {
     })
     const json: EventsResponse = await res.json()
     if (!res.ok) {
-      throw new Error((json as unknown as { error: string }).error || 'Failed to fetch event types')
+      throw new Error((json as unknown as { error: string }).error || 'Failed to fetch meeting types')
     }
     return json.events
   },
@@ -20,7 +20,7 @@ export const eventService = {
     })
     const json: EventResponse = await res.json()
     if (!res.ok) {
-      throw new Error((json as unknown as { error: string }).error || 'Failed to fetch event type')
+      throw new Error((json as unknown as { error: string }).error || 'Failed to fetch meeting type')
     }
     return json.event
   },
@@ -49,7 +49,7 @@ export const eventService = {
     })
     const json: EventResponse = await res.json()
     if (!res.ok) {
-      throw new Error((json as unknown as { error: string }).error || 'Failed to create event type')
+      throw new Error((json as unknown as { error: string }).error || 'Failed to create meeting type')
     }
     return json.event
   },
@@ -81,7 +81,7 @@ export const eventService = {
     })
     const json: EventResponse = await res.json()
     if (!res.ok) {
-      throw new Error((json as unknown as { error: string }).error || 'Failed to update event type')
+      throw new Error((json as unknown as { error: string }).error || 'Failed to update meeting type')
     }
     return json.event
   },
@@ -93,7 +93,7 @@ export const eventService = {
     })
     if (!res.ok) {
       const json = await res.json()
-      throw new Error(json.error || 'Failed to delete event type')
+      throw new Error(json.error || 'Failed to delete meeting type')
     }
   },
 }

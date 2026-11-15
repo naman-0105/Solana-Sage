@@ -1,12 +1,25 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { eventService } from '../services/eventService'
 import type { BookingQuestion } from '../types'
-import { ArrowLeft, Clock, Trash2, ShieldAlert, Calendar, Hourglass, HelpCircle, Plus } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+  Clock,
+  HelpCircle,
+  Hourglass,
+  Plus,
+  ShieldAlert,
+  Trash2,
+} from 'lucide-react'
 
 export const EventEdit = () => {
   const { id } = useParams<{ id: string }>()
+  const { user } = useAuth()
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
@@ -24,6 +37,8 @@ export const EventEdit = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const navigate = useNavigate()
 
@@ -61,11 +76,7 @@ export const EventEdit = () => {
           )
         }
       } catch (err: unknown) {
-        if (err instanceof Error) {
-          setError(err.message)
-        } else {
-          setError('Failed to load event')
-        }
+        setError(err instanceof Error ? err.message : 'Failed to load meeting type')
       } finally {
         setLoading(false)
       }
@@ -76,31 +87,16 @@ export const EventEdit = () => {
   const durationOptions = [15, 30, 45, 60]
 
   const handleAddQuestion = () => {
-    setCustomQuestions((prev) => [
-      ...prev,
-      {
-        label: '',
-        required: false,
-        order: prev.length,
-      },
-    ])
+    setCustomQuestions((prev) => [...prev, { label: '', required: false, order: prev.length }])
   }
 
-  const handleUpdateQuestion = (
-    index: number,
-    field: 'label' | 'required',
-    val: string | boolean
-  ) => {
-    setCustomQuestions((prev) =>
-      prev.map((q, i) => (i === index ? { ...q, [field]: val } : q))
-    )
+  const handleUpdateQuestion = (index: number, field: 'label' | 'required', val: string | boolean) => {
+    setCustomQuestions((prev) => prev.map((q, i) => (i === index ? { ...q, [field]: val } : q)))
   }
 
   const handleRemoveQuestion = (index: number) => {
     setCustomQuestions((prev) =>
-      prev
-        .filter((_, i) => i !== index)
-        .map((q, idx) => ({ ...q, order: idx }))
+      prev.filter((_, i) => i !== index).map((q, idx) => ({ ...q, order: idx }))
     )
   }
 
@@ -133,120 +129,123 @@ export const EventEdit = () => {
       })
       navigate('/events')
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to update event type')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to update meeting type')
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const handleDelete = async () => {
+  const handleConfirmDelete = async () => {
     if (!id) return
-    if (!window.confirm('Are you sure you want to delete this event type?')) {
-      return
-    }
-
     try {
+      setDeleting(true)
       await eventService.deleteEvent(id)
       navigate('/events')
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to delete event')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to delete meeting type')
+      setShowDeleteConfirm(false)
+    } finally {
+      setDeleting(false)
     }
   }
 
   if (loading) {
-    return <div className="py-12 text-center text-neutral-500 text-sm">Loading event details...</div>
+    return (
+      <div className="max-w-2xl space-y-6">
+        <div className="h-10 w-56 bg-zinc-100 rounded animate-pulse" />
+        <div className="bg-white border border-zinc-200 rounded-lg p-6 space-y-4">
+          <div className="h-9 bg-zinc-100 rounded animate-pulse" />
+          <div className="h-9 bg-zinc-100 rounded animate-pulse" />
+          <div className="h-24 bg-zinc-100 rounded animate-pulse" />
+        </div>
+      </div>
+    )
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center justify-between pb-6 border-b border-neutral-200">
-        <div className="flex items-center space-x-3">
+    <div className="max-w-2xl space-y-6">
+      <div className="flex items-center justify-between gap-3 pb-5 border-b border-zinc-200">
+        <div className="flex items-center gap-3">
           <Link
             to="/events"
-            className="w-8 h-8 rounded-md border border-neutral-200 hover:bg-neutral-100 flex items-center justify-center text-neutral-600 transition-colors"
+            className="w-8 h-8 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 flex items-center justify-center text-zinc-600 transition-colors duration-150"
+            aria-label="Back to Meeting Types"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
-              Edit Event Type
+            <h1 className="text-xl font-semibold tracking-tight text-zinc-900">
+              Edit Meeting Type
             </h1>
-            <p className="text-xs text-neutral-500">Update your event settings and booking parameters.</p>
+            <p className="text-xs text-zinc-500">
+              Update meeting details, scheduling rules, and guest questions.
+            </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={handleDelete}
-          className="h-8 px-2.5 rounded-md border border-red-200 hover:bg-red-50 text-red-600 text-xs font-medium flex items-center space-x-1.5 transition-colors cursor-pointer"
+          onClick={() => setShowDeleteConfirm(true)}
+          className="h-8 px-3 rounded-md border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0"
         >
           <Trash2 className="w-3.5 h-3.5" />
           <span>Delete</span>
         </button>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-lg p-6 shadow-xs">
+      <div className="bg-white border border-zinc-200 rounded-lg p-5 sm:p-6">
         {error && (
-          <div className="mb-6 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs">
-            {error}
+          <div className="mb-5 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                Event Name
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                Meeting Title
               </label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-sm text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-sm text-zinc-900 focus:outline-none focus:border-[#2563eb] transition-colors duration-150"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                URL Slug
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                Booking URL Slug
               </label>
               <div className="flex items-center">
-                <span className="inline-flex items-center px-3 h-10 rounded-l-md border border-r-0 border-neutral-300 bg-neutral-50 text-neutral-500 text-xs">
-                  /book/username/
+                <span className="inline-flex items-center px-3 h-9 rounded-l-md border border-r-0 border-zinc-200 bg-zinc-50 text-zinc-500 text-xs font-mono">
+                  /book/{user?.username || 'username'}/
                 </span>
                 <input
                   type="text"
                   required
                   value={slug}
                   onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
-                  className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-r-md text-sm text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                  className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-r-md text-xs font-mono text-zinc-900 focus:outline-none focus:border-[#2563eb] transition-colors duration-150"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                Duration
-              </label>
-              <div className="flex flex-wrap gap-2 mb-2">
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">Duration</label>
+              <div className="flex flex-wrap gap-2 mb-2.5">
                 {durationOptions.map((opt) => (
                   <button
                     key={opt}
                     type="button"
                     onClick={() => setDurationMin(opt)}
-                    className={`h-9 px-3.5 rounded-md text-xs font-medium border flex items-center space-x-1.5 transition-colors cursor-pointer ${
+                    className={`h-8.5 px-3 rounded-md text-xs font-medium border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
                       durationMin === opt
-                        ? 'bg-neutral-900 border-neutral-900 text-white'
-                        : 'bg-white border-neutral-300 text-neutral-700 hover:bg-neutral-50'
+                        ? 'bg-[#2563eb] border-[#2563eb] text-white'
+                        : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50'
                     }`}
                   >
                     <Clock className="w-3.5 h-3.5" />
@@ -254,21 +253,21 @@ export const EventEdit = () => {
                   </button>
                 ))}
               </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-xs text-neutral-500">Custom minutes:</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-zinc-500">Custom minutes:</span>
                 <input
                   type="number"
                   min="5"
                   max="720"
                   value={durationMin}
                   onChange={(e) => setDurationMin(parseInt(e.target.value, 10) || 15)}
-                  className="w-24 px-2.5 h-8 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900"
+                  className="w-20 px-2.5 h-8 bg-white border border-zinc-200 rounded-md text-xs font-mono tabular-nums text-zinc-900 focus:outline-none focus:border-[#2563eb]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
                 Description (Optional)
               </label>
               <textarea
@@ -276,48 +275,45 @@ export const EventEdit = () => {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Brief summary of what this meeting is about..."
-                className="w-full p-3 bg-white border border-neutral-300 rounded-md text-sm text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                className="w-full p-3 bg-white border border-zinc-200 rounded-md text-sm text-zinc-900 focus:outline-none focus:border-[#2563eb] transition-colors duration-150"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
                 Location / Meeting Link (Optional)
               </label>
               <input
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="e.g. Google Meet, Zoom link, Phone call, Office room, or leave blank"
-                className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                placeholder="e.g. Google Meet, Zoom link, Phone call, or Office"
+                className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-[#2563eb] transition-colors duration-150"
               />
-              <p className="text-[11px] text-neutral-400 mt-1">
-                Optional location, meeting URL, or instructions for the attendee.
-              </p>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-neutral-200 space-y-4">
+          <div className="pt-5 border-t border-zinc-200 space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-neutral-900 flex items-center space-x-2">
-                <Hourglass className="w-4 h-4 text-neutral-700" />
-                <span>Scheduling Controls</span>
+              <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
+                <Hourglass className="w-4 h-4 text-[#2563eb]" />
+                <span>Meeting Settings</span>
               </h2>
-              <p className="text-xs text-neutral-500 mt-0.5">
-                Configure booking notice requirements and buffer times around meetings.
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Configure notice requirements, buffers, and daily booking caps.
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5 flex items-center space-x-1.5">
-                  <ShieldAlert className="w-3.5 h-3.5 text-neutral-500" />
+                <label className="text-xs font-medium text-zinc-700 mb-1.5 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-zinc-400" />
                   <span>Minimum Notice</span>
                 </label>
                 <select
                   value={minNoticeMin}
                   onChange={(e) => setMinNoticeMin(parseInt(e.target.value, 10))}
-                  className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors cursor-pointer"
+                  className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-xs text-zinc-900 focus:outline-none focus:border-[#2563eb] cursor-pointer"
                 >
                   <option value={0}>Immediately (0 min)</option>
                   <option value={15}>15 minutes before</option>
@@ -328,15 +324,12 @@ export const EventEdit = () => {
                   <option value={1440}>24 hours before (1 day)</option>
                   <option value={2880}>48 hours before (2 days)</option>
                 </select>
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  Prevents last-minute bookings without advance notice.
-                </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5 flex items-center space-x-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-neutral-500" />
-                  <span>Booking Window (Days into future)</span>
+                <label className="text-xs font-medium text-zinc-700 mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                  <span>Booking Window (Days ahead)</span>
                 </label>
                 <input
                   type="number"
@@ -344,21 +337,18 @@ export const EventEdit = () => {
                   max="365"
                   value={maxNoticeDays}
                   onChange={(e) => setMaxNoticeDays(parseInt(e.target.value, 10) || 1)}
-                  className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                  className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-xs font-mono tabular-nums text-zinc-900 focus:outline-none focus:border-[#2563eb]"
                 />
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  Maximum number of days ahead guests can book.
-                </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
                   Buffer Before Meeting
                 </label>
                 <select
                   value={bufferBeforeMin}
                   onChange={(e) => setBufferBeforeMin(parseInt(e.target.value, 10))}
-                  className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors cursor-pointer"
+                  className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-xs text-zinc-900 focus:outline-none focus:border-[#2563eb] cursor-pointer"
                 >
                   <option value={0}>No buffer</option>
                   <option value={5}>5 minutes</option>
@@ -368,19 +358,16 @@ export const EventEdit = () => {
                   <option value={45}>45 minutes</option>
                   <option value={60}>60 minutes</option>
                 </select>
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  Reserved prep time before meeting begins.
-                </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
                   Buffer After Meeting
                 </label>
                 <select
                   value={bufferAfterMin}
                   onChange={(e) => setBufferAfterMin(parseInt(e.target.value, 10))}
-                  className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors cursor-pointer"
+                  className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-xs text-zinc-900 focus:outline-none focus:border-[#2563eb] cursor-pointer"
                 >
                   <option value={0}>No buffer</option>
                   <option value={5}>5 minutes</option>
@@ -390,14 +377,11 @@ export const EventEdit = () => {
                   <option value={45}>45 minutes</option>
                   <option value={60}>60 minutes</option>
                 </select>
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  Reserved cool-down or notes time after meeting ends.
-                </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5 flex items-center space-x-1.5">
-                  <Clock className="w-3.5 h-3.5 text-neutral-500" />
+                <label className="text-xs font-medium text-zinc-700 mb-1.5 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-zinc-400" />
                   <span>Start-Time Interval</span>
                 </label>
                 <select
@@ -406,9 +390,9 @@ export const EventEdit = () => {
                     const v = e.target.value
                     setSlotIntervalMin(v === '' ? '' : parseInt(v, 10))
                   }}
-                  className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors cursor-pointer"
+                  className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-xs text-zinc-900 focus:outline-none focus:border-[#2563eb] cursor-pointer"
                 >
-                  <option value="">Default (Every {durationMin} min - same as duration)</option>
+                  <option value="">Default (Every {durationMin} min)</option>
                   <option value={10}>Every 10 minutes</option>
                   <option value={15}>Every 15 minutes</option>
                   <option value={20}>Every 20 minutes</option>
@@ -416,62 +400,54 @@ export const EventEdit = () => {
                   <option value={45}>Every 45 minutes</option>
                   <option value={60}>Every 60 minutes</option>
                 </select>
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  How frequently start-time slots are offered to invitees.
-                </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                  Daily Booking Limit (Optional)
+                <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                  Daily Meeting Limit (Optional)
                 </label>
-                <div className="space-y-2">
-                  <label className="inline-flex items-center space-x-2 text-xs text-neutral-700 cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-700 cursor-pointer h-9">
+                  <input
+                    type="checkbox"
+                    checked={limitEnabled}
+                    onChange={(e) => setLimitEnabled(e.target.checked)}
+                    className="rounded border-zinc-300 accent-[#2563eb] cursor-pointer"
+                  />
+                  <span>Cap meetings per day</span>
+                </label>
+                {limitEnabled && (
+                  <div className="flex items-center gap-2 mt-1.5">
+                    <span className="text-xs text-zinc-500">Max</span>
                     <input
-                      type="checkbox"
-                      checked={limitEnabled}
-                      onChange={(e) => setLimitEnabled(e.target.checked)}
-                      className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      value={maxBookingsCount}
+                      onChange={(e) => setMaxBookingsCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      className="w-20 px-2.5 h-8 bg-white border border-zinc-200 rounded-md text-xs font-mono tabular-nums text-zinc-900 focus:outline-none focus:border-[#2563eb]"
                     />
-                    <span>Limit maximum bookings per day for this event</span>
-                  </label>
-                  {limitEnabled && (
-                    <div className="flex items-center space-x-2 pt-1">
-                      <span className="text-xs text-neutral-500">Allow up to</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="1000"
-                        value={maxBookingsCount}
-                        onChange={(e) => setMaxBookingsCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                        className="w-20 px-2.5 h-8 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900"
-                      />
-                      <span className="text-xs text-neutral-500">bookings per day</span>
-                    </div>
-                  )}
-                </div>
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  Prevent receiving more than a set number of bookings on any single day.
-                </p>
+                    <span className="text-xs text-zinc-500">per day</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-neutral-200 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="pt-5 border-t border-zinc-200 space-y-4">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-neutral-900 flex items-center space-x-2">
-                  <HelpCircle className="w-4 h-4 text-neutral-700" />
-                  <span>Custom Booking Questions</span>
+                <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4 text-[#2563eb]" />
+                  <span>Guest Questions</span>
                 </h2>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  Ask guests additional questions when they schedule a meeting.
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Collect extra context when guests book this meeting type.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleAddQuestion}
-                className="h-8 px-2.5 rounded-md border border-neutral-200 hover:bg-neutral-50 text-neutral-700 text-xs font-medium flex items-center space-x-1.5 transition-colors cursor-pointer"
+                className="h-8 px-2.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Question</span>
@@ -479,97 +455,91 @@ export const EventEdit = () => {
             </div>
 
             {customQuestions.length === 0 ? (
-              <div className="p-4 rounded-md border border-dashed border-neutral-200 bg-neutral-50 text-center">
-                <p className="text-xs text-neutral-500">
-                  No custom questions yet. Guests will only be asked for their name and email.
+              <div className="p-4 rounded-md border border-dashed border-zinc-200 bg-zinc-50 text-center">
+                <p className="text-xs text-zinc-500">
+                  No custom questions yet. Guests will only enter their name and email.
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {customQuestions.map((q, idx) => (
                   <div
                     key={idx}
-                    className="p-3 bg-neutral-50 border border-neutral-200 rounded-md space-y-3"
+                    className="p-3.5 bg-zinc-50 border border-zinc-200 rounded-md space-y-2.5"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-neutral-700">
-                        Question #{idx + 1}
+                      <span className="text-xs font-medium text-zinc-600 tabular-nums">
+                        Question {idx + 1}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleRemoveQuestion(idx)}
-                        className="w-7 h-7 rounded border border-neutral-200 hover:bg-red-50 text-neutral-500 hover:text-red-600 flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-7 h-7 rounded-md border border-zinc-200 bg-white hover:bg-red-50 hover:border-red-200 text-zinc-500 hover:text-red-600 flex items-center justify-center transition-colors duration-150 cursor-pointer"
                         title="Remove question"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-
-                    <div>
-                      <input
-                        type="text"
-                        value={q.label}
-                        onChange={(e) =>
-                          handleUpdateQuestion(idx, 'label', e.target.value)
-                        }
-                        placeholder="e.g. What would you like to discuss?"
-                        className="w-full px-3 h-9 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 transition-colors"
-                      />
-                    </div>
-
-                    <div className="flex items-center space-x-2">
+                    <input
+                      type="text"
+                      value={q.label}
+                      onChange={(e) => handleUpdateQuestion(idx, 'label', e.target.value)}
+                      placeholder="e.g. What would you like to discuss?"
+                      className="w-full px-3 h-8.5 bg-white border border-zinc-200 rounded-md text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-[#2563eb]"
+                    />
+                    <label className="inline-flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
                       <input
                         type="checkbox"
-                        id={`req-${idx}`}
                         checked={q.required}
-                        onChange={(e) =>
-                          handleUpdateQuestion(idx, 'required', e.target.checked)
-                        }
-                        className="h-3.5 w-3.5 rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+                        onChange={(e) => handleUpdateQuestion(idx, 'required', e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-zinc-300 accent-[#2563eb]"
                       />
-                      <label
-                        htmlFor={`req-${idx}`}
-                        className="text-xs font-medium text-neutral-700 cursor-pointer"
-                      >
-                        Required for guest
-                      </label>
-                    </div>
+                      <span>Required</span>
+                    </label>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="flex items-center space-x-2 pt-2">
+          <label className="flex items-center gap-2 pt-2 text-xs font-medium text-zinc-700 cursor-pointer">
             <input
               type="checkbox"
-              id="isActive"
               checked={isActive}
               onChange={(e) => setIsActive(e.target.checked)}
-              className="h-4 w-4 rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+              className="h-4 w-4 rounded border-zinc-300 accent-[#2563eb] cursor-pointer"
             />
-            <label htmlFor="isActive" className="text-xs font-medium text-neutral-700 cursor-pointer">
-              Active (allow guests to book this event)
-            </label>
-          </div>
+            <span>Active (allow guests to book this meeting type)</span>
+          </label>
 
-          <div className="pt-4 border-t border-neutral-100 flex items-center justify-end space-x-3">
+          <div className="pt-4 border-t border-zinc-200 flex items-center justify-end gap-2.5">
             <Link
               to="/events"
-              className="h-9 px-4 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-medium flex items-center justify-center transition-colors"
+              className="h-9 px-4 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium inline-flex items-center justify-center transition-colors duration-150"
             >
               Cancel
             </Link>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="h-9 px-4 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+              className="h-9 px-4 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {isSubmitting ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        title="Delete meeting type?"
+        description={`Are you sure you want to delete "${name}"? Its booking link will stop working immediately.`}
+        confirmLabel="Delete"
+        destructive
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setShowDeleteConfirm(false)}
+      />
     </div>
   )
 }

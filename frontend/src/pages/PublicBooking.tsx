@@ -301,11 +301,11 @@ export const PublicBooking = () => {
             </div>
           </div>
 
-          <div className="pt-4 border-t border-neutral-100">
-            <div className="flex items-center space-x-2 text-[11px] text-neutral-400">
-              <span className="font-semibold text-neutral-700">InTime</span>
+          <div className="pt-4 border-t border-zinc-100">
+            <div className="flex items-center space-x-2 text-[11px] text-zinc-400">
+              <span className="font-semibold text-zinc-700">BookTime</span>
               <span>•</span>
-              <span>Scheduling simplified</span>
+              <span>Meetings, made simple.</span>
             </div>
           </div>
         </div>
@@ -381,8 +381,8 @@ export const PublicBooking = () => {
                           disabled
                             ? 'text-neutral-300 cursor-not-allowed'
                             : isSelected
-                            ? 'bg-neutral-900 text-white font-semibold'
-                            : 'text-neutral-800 hover:bg-neutral-100'
+                            ? 'bg-[#2563eb] text-white font-semibold'
+                            : 'text-zinc-800 hover:bg-zinc-100'
                         }`}
                       >
                         {dayNum}
@@ -422,8 +422,8 @@ export const PublicBooking = () => {
                             onClick={() => handleSlotClick(slot)}
                             className={`w-full h-10 px-3 rounded-md text-xs font-medium border flex items-center justify-between transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-neutral-900 border-neutral-900 text-white shadow-xs'
-                                : 'bg-white border-neutral-300 text-neutral-800 hover:border-neutral-900 hover:bg-neutral-50'
+                                ? 'bg-[#2563eb] border-[#2563eb] text-white shadow-xs'
+                                : 'bg-white border-zinc-200 text-zinc-800 hover:border-[#2563eb] hover:bg-[#eff6ff]/60'
                             }`}
                           >
                             <span>{formatSlotTime(slot.time)}</span>
@@ -440,7 +440,7 @@ export const PublicBooking = () => {
                     <button
                       type="button"
                       onClick={handleProceedToForm}
-                      className="w-full h-10 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 transition-colors cursor-pointer shadow-xs"
+                      className="w-full h-10 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 transition-colors duration-150 cursor-pointer"
                     >
                       <span>Next: Enter Details</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -491,7 +491,7 @@ export const PublicBooking = () => {
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
                     placeholder="Jane Doe"
-                    className="w-full pl-9 pr-3 h-10 bg-white border border-neutral-300 rounded-md text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                    className="w-full pl-9 pr-3 h-10 bg-white border border-zinc-300 rounded-md text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-[#2563eb] focus:ring-1 focus:ring-[#2563eb] transition-colors duration-150"
                   />
                 </div>
               </div>
@@ -510,7 +510,7 @@ export const PublicBooking = () => {
                     value={guestEmail}
                     onChange={(e) => setGuestEmail(e.target.value)}
                     placeholder="jane@example.com"
-                    className="w-full pl-9 pr-3 h-10 bg-white border border-neutral-300 rounded-md text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                    className="w-full pl-9 pr-3 h-10 bg-white border border-zinc-300 rounded-md text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-[#2563eb] focus:ring-1 focus:ring-[#2563eb] transition-colors duration-150"
                   />
                 </div>
                 <p className="text-[11px] text-neutral-500 mt-1">
@@ -538,7 +538,7 @@ export const PublicBooking = () => {
                             }))
                           }
                           placeholder="Your answer..."
-                          className="w-full px-3 h-10 bg-white border border-neutral-300 rounded-md text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900 transition-colors"
+                          className="w-full px-3 h-10 bg-white border border-zinc-300 rounded-md text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-[#2563eb] focus:ring-1 focus:ring-[#2563eb] transition-colors duration-150"
                         />
                       </div>
                     )
@@ -557,7 +557,7 @@ export const PublicBooking = () => {
                 <button
                   type="submit"
                   disabled={bookingSubmitting}
-                  className="flex-1 h-10 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+                  className="flex-1 h-10 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <span>{bookingSubmitting ? 'Confirming Booking...' : 'Confirm Booking'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />

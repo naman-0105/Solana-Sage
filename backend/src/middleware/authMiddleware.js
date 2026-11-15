@@ -19,24 +19,32 @@ export const authenticate = async (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'intime_secret_key')
 
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.id },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        username: true,
-        timezone: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    })
+    const [user, availabilityCount, eventTypeCount] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: decoded.id },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          username: true,
+          timezone: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.availabilityRule.count({ where: { userId: decoded.id } }),
+      prisma.eventType.count({ where: { userId: decoded.id } }),
+    ])
 
     if (!user) {
       return res.status(401).json({ error: 'User not found' })
     }
 
-    req.user = user
+    req.user = {
+      ...user,
+      hasAvailability: availabilityCount > 0,
+      hasCompletedOnboarding: availabilityCount > 0 || eventTypeCount > 0,
+    }
     next()
   } catch (error) {
     return res.status(401).json({ error: 'Invalid or expired token' })

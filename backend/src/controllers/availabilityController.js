@@ -58,10 +58,23 @@ export const getAvailability = async (req, res, next) => {
 
 export const setAvailability = async (req, res, next) => {
   try {
-    const { rules } = req.body
+    const { rules, timezone } = req.body
 
     if (!Array.isArray(rules)) {
       return res.status(400).json({ error: 'Rules array is required' })
+    }
+
+    let validTimezone = null
+    if (timezone !== undefined && timezone !== null && timezone !== '') {
+      if (typeof timezone !== 'string') {
+        return res.status(400).json({ error: 'Invalid timezone format' })
+      }
+      try {
+        Intl.DateTimeFormat(undefined, { timeZone: timezone })
+        validTimezone = timezone
+      } catch {
+        return res.status(400).json({ error: `Invalid timezone: ${timezone}` })
+      }
     }
 
     try {
@@ -71,6 +84,13 @@ export const setAvailability = async (req, res, next) => {
     }
 
     const createdRules = await prisma.$transaction(async (tx) => {
+      if (validTimezone) {
+        await tx.user.update({
+          where: { id: req.user.id },
+          data: { timezone: validTimezone },
+        })
+      }
+
       await tx.availabilityRule.deleteMany({
         where: { userId: req.user.id },
       })
@@ -93,7 +113,10 @@ export const setAvailability = async (req, res, next) => {
       )
     })
 
-    return res.status(200).json({ rules: createdRules })
+    return res.status(200).json({
+      rules: createdRules,
+      ...(validTimezone ? { timezone: validTimezone } : {}),
+    })
   } catch (error) {
     next(error)
   }

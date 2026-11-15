@@ -20,7 +20,7 @@ app.use(express.urlencoded({ extended: true }))
 app.use(cookieParser())
 
 app.get('/api/health', (req, res) => {
-  res.status(200).json({ status: 'ok', message: 'InTime API is running' })
+  res.status(200).json({ status: 'ok', message: 'BookTime API is running' })
 })
 
 app.use('/api/auth', authRoutes)

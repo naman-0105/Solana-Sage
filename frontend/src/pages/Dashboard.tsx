@@ -1,92 +1,155 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { AppLayout } from '../components/AppLayout'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { RescheduleModal } from '../components/RescheduleModal'
 import { bookingService } from '../services/bookingService'
-import { publicService } from '../services/publicService'
 import { eventService } from '../services/eventService'
+import { availabilityService } from '../services/availabilityService'
 import { generateGoogleCalendarUrl } from '../utils/calendar'
-import type { Booking, EventType, TimeSlot } from '../types'
+import type { AvailabilityRule, Booking, EventType } from '../types'
 import {
-  Calendar,
-  Clock,
-  LayoutGrid,
-  User,
-  Mail,
-  Globe,
-  MapPin,
-  AtSign,
-  ArrowRight,
-  UserCheck,
-  CalendarSync,
-  CalendarPlus,
-  ChevronLeft,
-  ChevronRight,
-  CheckCircle2,
   AlertCircle,
+  ArrowRight,
+  Calendar,
+  CalendarPlus,
+  CalendarSync,
+  CheckCircle2,
+  Clock,
+  Globe,
+  Link2,
+  Mail,
+  MapPin,
+  Plus,
+  RefreshCw,
+  UserCheck,
   X,
 } from 'lucide-react'
+
+const SHORT_DAYS: Record<number, string> = {
+  0: 'Sun',
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+}
+
+type BookingTab = 'upcoming' | 'past' | 'cancelled'
+
+function formatBookingDateTime(startIso: string, endIso: string, timezone: string) {
+  try {
+    const start = new Date(startIso)
+    const end = new Date(endIso)
+    const dateStr = start.toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: timezone || 'UTC',
+    })
+    const startTimeStr = start.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: timezone || 'UTC',
+    })
+    const endTimeStr = end.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: timezone || 'UTC',
+    })
+    return { dateStr, timeStr: `${startTimeStr} – ${endTimeStr}` }
+  } catch {
+    return { dateStr: startIso, timeStr: endIso }
+  }
+}
 
 export const Dashboard = () => {
   const { user } = useAuth()
 
-  const [bookingTab, setBookingTab] = useState<'upcoming' | 'past'>('upcoming')
+  const [bookingTab, setBookingTab] = useState<BookingTab>('upcoming')
   const [bookings, setBookings] = useState<Booking[]>([])
   const [upcomingCount, setUpcomingCount] = useState(0)
+  const [totalMeetingsCount, setTotalMeetingsCount] = useState(0)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [events, setEvents] = useState<EventType[]>([])
+  const [availabilityRules, setAvailabilityRules] = useState<AvailabilityRule[]>([])
+  const [loadingSummary, setLoadingSummary] = useState(true)
   const [loadingBookings, setLoadingBookings] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
-  const [cancellingId, setCancellingId] = useState<string | null>(null)
-  const [confirmingCancelId, setConfirmingCancelId] = useState<string | null>(null)
+
+  const [cancelTarget, setCancelTarget] = useState<Booking | null>(null)
+  const [cancelling, setCancelling] = useState(false)
+  const [reschedulingBooking, setReschedulingBooking] = useState<Booking | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
 
-  const [reschedulingBooking, setReschedulingBooking] = useState<Booking | null>(null)
-  const [currentMonth, setCurrentMonth] = useState(() => new Date())
-  const [selectedDate, setSelectedDate] = useState<string | null>(null)
-  const [slots, setSlots] = useState<TimeSlot[]>([])
-  const [loadingSlots, setLoadingSlots] = useState(false)
-  const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null)
-  const [reschedulingSubmitting, setReschedulingSubmitting] = useState(false)
-  const [rescheduleError, setRescheduleError] = useState<string | null>(null)
+  const loadSummaryData = useCallback(async () => {
+    try {
+      setLoadingSummary(true)
+      const [fetchedEvents, fetchedRules, totalRes, upcomingRes] = await Promise.all([
+        eventService.getEvents(),
+        availabilityService.getAvailability(),
+        bookingService.getBookings({ limit: 1 }),
+        bookingService.getBookings({ type: 'upcoming', limit: 1 }),
+      ])
+      setEvents(fetchedEvents)
+      setAvailabilityRules(fetchedRules)
+      setTotalMeetingsCount(totalRes.total)
+      setUpcomingCount(upcomingRes.total)
+    } catch {
+      // Summary errors handled silently so primary meeting list still renders
+    } finally {
+      setLoadingSummary(false)
+    }
+  }, [])
 
-  const loadDashboardData = async () => {
+  const loadBookingsPage = useCallback(async (tab: BookingTab) => {
     const currentRequestId = ++requestIdRef.current
     try {
       setLoadingBookings(true)
       setLoadingMore(false)
+      setLoadError(null)
       setBookings([])
       setNextCursor(null)
       setHasMore(false)
 
-      const [bookingsRes, fetchedEvents] = await Promise.all([
-        bookingService.getBookings({ type: bookingTab, limit: 10 }),
-        eventService.getEvents(),
-      ])
+      const params: { type?: 'upcoming' | 'past'; status?: string; limit: number } = { limit: 10 }
+      if (tab === 'upcoming') params.type = 'upcoming'
+      else if (tab === 'past') params.type = 'past'
+      else if (tab === 'cancelled') params.status = 'CANCELLED'
 
+      const bookingsRes = await bookingService.getBookings(params)
       if (currentRequestId !== requestIdRef.current) return
 
       setBookings(bookingsRes.bookings)
       setNextCursor(bookingsRes.nextCursor)
       setHasMore(bookingsRes.hasMore)
-      if (bookingTab === 'upcoming') {
+      if (tab === 'upcoming') {
         setUpcomingCount(bookingsRes.total)
       }
-      setEvents(fetchedEvents)
-    } catch {
+    } catch (err: unknown) {
       if (currentRequestId !== requestIdRef.current) return
-      setBookings([])
-      setNextCursor(null)
-      setHasMore(false)
+      setLoadError(err instanceof Error ? err.message : 'Failed to load meetings')
     } finally {
       if (currentRequestId === requestIdRef.current) {
         setLoadingBookings(false)
       }
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    loadSummaryData()
+  }, [loadSummaryData])
+
+  useEffect(() => {
+    loadBookingsPage(bookingTab)
+  }, [bookingTab, loadBookingsPage])
 
   const handleLoadMore = async () => {
     if (!hasMore || !nextCursor || loadingMore || loadingBookings) return
@@ -95,12 +158,16 @@ export const Dashboard = () => {
     try {
       setLoadingMore(true)
       setActionError(null)
-      const bookingsRes = await bookingService.getBookings({
-        type: bookingTab,
+
+      const params: { type?: 'upcoming' | 'past'; status?: string; limit: number; cursor: string } = {
         limit: 10,
         cursor: nextCursor,
-      })
+      }
+      if (bookingTab === 'upcoming') params.type = 'upcoming'
+      else if (bookingTab === 'past') params.type = 'past'
+      else if (bookingTab === 'cancelled') params.status = 'CANCELLED'
 
+      const bookingsRes = await bookingService.getBookings(params)
       if (currentRequestId !== requestIdRef.current) return
 
       setBookings((prev) => {
@@ -112,11 +179,7 @@ export const Dashboard = () => {
       setHasMore(bookingsRes.hasMore)
     } catch (err: unknown) {
       if (currentRequestId !== requestIdRef.current) return
-      if (err instanceof Error) {
-        setActionError(err.message)
-      } else {
-        setActionError('Failed to load more bookings')
-      }
+      setActionError(err instanceof Error ? err.message : 'Failed to load more meetings')
     } finally {
       if (currentRequestId === requestIdRef.current) {
         setLoadingMore(false)
@@ -124,760 +187,442 @@ export const Dashboard = () => {
     }
   }
 
-  useEffect(() => {
-    loadDashboardData()
-  }, [bookingTab])
-
-  useEffect(() => {
-    if (!reschedulingBooking || !user?.username || !reschedulingBooking.eventType?.slug || !selectedDate) {
-      setSlots([])
-      setSelectedSlot(null)
-      return
-    }
-
-    const loadSlots = async () => {
-      try {
-        setLoadingSlots(true)
-        setSelectedSlot(null)
-        setRescheduleError(null)
-        const data = await publicService.getSlots(
-          user.username,
-          reschedulingBooking.eventType!.slug!,
-          selectedDate,
-          reschedulingBooking.token,
-          reschedulingBooking.id
-        )
-        setSlots(data.slots)
-      } catch {
-        setSlots([])
-      } finally {
-        setLoadingSlots(false)
-      }
-    }
-
-    loadSlots()
-  }, [reschedulingBooking, user, selectedDate])
-
-  const handleCancelBooking = async (bookingId: string) => {
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return
     try {
-      setCancellingId(bookingId)
+      setCancelling(true)
       setActionError(null)
       setActionSuccess(null)
-      const res = await bookingService.cancelBooking(bookingId)
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? res.booking : b))
-      )
-      setConfirmingCancelId(null)
-      setActionSuccess('Booking cancelled successfully')
+      const res = await bookingService.cancelBooking(cancelTarget.id)
+      setBookings((prev) => prev.map((b) => (b.id === cancelTarget.id ? res.booking : b)))
+      if (bookingTab === 'upcoming') {
+        setUpcomingCount((c) => Math.max(0, c - 1))
+      }
+      setActionSuccess(`Meeting with ${cancelTarget.guestName} cancelled.`)
+      setCancelTarget(null)
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setActionError(err.message)
-      } else {
-        setActionError('Failed to cancel booking')
-      }
+      setActionError(err instanceof Error ? err.message : 'Failed to cancel meeting')
     } finally {
-      setCancellingId(null)
+      setCancelling(false)
     }
   }
 
-  const handleOpenReschedule = (booking: Booking) => {
-    setReschedulingBooking(booking)
-    setSelectedDate(null)
-    setSelectedSlot(null)
-    setSlots([])
-    setRescheduleError(null)
-    setCurrentMonth(new Date())
-    setActionError(null)
-    setActionSuccess(null)
-  }
+  if (!user) return null
 
-  const handleCloseReschedule = () => {
-    setReschedulingBooking(null)
-    setSelectedDate(null)
-    setSelectedSlot(null)
-    setSlots([])
-    setRescheduleError(null)
-  }
+  const activeDays = Array.from(new Set(availabilityRules.map((r) => r.dayOfWeek)))
+    .sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b))
+    .map((d) => SHORT_DAYS[d])
 
-  const handleConfirmReschedule = async () => {
-    if (!reschedulingBooking || !selectedSlot) return
-    setRescheduleError(null)
-    setReschedulingSubmitting(true)
-
-    try {
-      const res = await bookingService.rescheduleBooking(reschedulingBooking.id, {
-        startTime: selectedSlot.startTime,
-        endTime: selectedSlot.endTime,
-      })
-      setBookings((prev) =>
-        prev.map((b) => (b.id === reschedulingBooking.id ? res.booking : b))
-      )
-      setActionSuccess(`Meeting with ${reschedulingBooking.guestName} rescheduled successfully`)
-      handleCloseReschedule()
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setRescheduleError(err.message)
-      } else {
-        setRescheduleError('Failed to reschedule booking')
-      }
-    } finally {
-      setReschedulingSubmitting(false)
-    }
-  }
-
-  if (!user) {
-    return null
-  }
-
-  const formatBookingDateTime = (startIso: string, endIso: string, timezone?: string) => {
-    try {
-      const start = new Date(startIso)
-      const end = new Date(endIso)
-
-      const dateFormatted = start.toLocaleDateString(undefined, {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        timeZone: timezone || 'UTC',
-      })
-
-      const startTimeFormatted = start.toLocaleTimeString(undefined, {
-        hour: 'numeric',
-        minute: '2-digit',
-        timeZone: timezone || 'UTC',
-      })
-
-      const endTimeFormatted = end.toLocaleTimeString(undefined, {
-        hour: 'numeric',
-        minute: '2-digit',
-        timeZone: timezone || 'UTC',
-      })
-
-      return {
-        dateStr: dateFormatted,
-        timeStr: `${startTimeFormatted} - ${endTimeFormatted}`,
-      }
-    } catch {
-      return { dateStr: startIso, timeStr: endIso }
-    }
-  }
-
-  const formatSlotTime = (timeStr: string) => {
-    const [h, m] = timeStr.split(':').map(Number)
-    const period = h >= 12 ? 'PM' : 'AM'
-    const displayH = h % 12 === 0 ? 12 : h % 12
-    return `${displayH}:${String(m).padStart(2, '0')} ${period}`
-  }
-
-  const nextMonth = () => {
-    setCurrentMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))
-  }
-
-  const prevMonth = () => {
-    const today = new Date()
-    if (
-      currentMonth.getFullYear() === today.getFullYear() &&
-      currentMonth.getMonth() === today.getMonth()
-    ) {
-      return
-    }
-    setCurrentMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))
-  }
-
-  const getDaysInMonth = (year: number, month: number) => {
-    return new Date(year, month + 1, 0).getDate()
-  }
-
-  const getFirstDayOfMonth = (year: number, month: number) => {
-    return new Date(year, month, 1).getDay()
-  }
-
-  const year = currentMonth.getFullYear()
-  const month = currentMonth.getMonth()
-  const daysInMonth = getDaysInMonth(year, month)
-  const firstDay = getFirstDayOfMonth(year, month)
-
-  const monthNames = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ]
-
-  const dayHeaders = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
-  const isDateDisabled = (dayNumber: number) => {
-    const d = new Date(year, month, dayNumber)
-    d.setHours(0, 0, 0, 0)
-    if (d.getTime() < today.getTime()) {
-      return true
-    }
-    return false
-  }
-
-  const formatDateKey = (dayNumber: number) => {
-    const mm = String(month + 1).padStart(2, '0')
-    const dd = String(dayNumber).padStart(2, '0')
-    return `${year}-${mm}-${dd}`
-  }
+  const activeEventTypesCount = events.filter((e) => e.isActive).length
 
   return (
     <AppLayout>
-      <div className="space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-neutral-200">
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-5 border-b border-zinc-200">
           <div>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-neutral-900">
-              Welcome back, {user.name}
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-900">
+              Welcome back, {user.name.split(' ')[0]}
             </h1>
-            <p className="text-sm text-neutral-500 mt-1">
-              Overview of your scheduled meetings, event types, and availability.
+            <p className="text-xs text-zinc-500 mt-1">
+              Overview of your upcoming meetings, meeting types, and availability.
             </p>
           </div>
+          <Link
+            to="/events/new"
+            className="h-9 px-3.5 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md inline-flex items-center justify-center gap-1.5 transition-colors duration-150 shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create</span>
+          </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white border border-neutral-200 rounded-lg p-5 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs text-neutral-500 font-medium">Upcoming Meetings</p>
-              <p className="text-2xl font-bold text-neutral-900 mt-1">{upcomingCount}</p>
-            </div>
-            <div className="w-10 h-10 rounded-lg bg-neutral-100 flex items-center justify-center text-neutral-700">
-              <Calendar className="w-5 h-5" />
-            </div>
-          </div>
-
-          <Link
-            to="/events"
-            className="bg-white border border-neutral-200 hover:border-neutral-300 rounded-lg p-5 shadow-xs flex items-center justify-between transition-colors group"
-          >
-            <div>
-              <p className="text-xs text-neutral-500 font-medium">Active Event Types</p>
-              <p className="text-2xl font-bold text-neutral-900 mt-1">
-                {events.filter((e) => e.isActive).length}
+        {/* Asymmetric Bento Overview */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="bg-white border border-zinc-200 rounded-lg p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-zinc-500">
+                <span className="text-xs font-medium">Upcoming Meetings</span>
+                <Calendar className="w-4 h-4 text-[#2563eb]" />
+              </div>
+              <p className="text-2xl font-semibold tracking-tight text-zinc-900 mt-3 tabular-nums">
+                {loadingSummary && loadingBookings ? '—' : upcomingCount}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-lg bg-neutral-100 group-hover:bg-neutral-900 group-hover:text-white flex items-center justify-center text-neutral-700 transition-colors">
-              <LayoutGrid className="w-5 h-5" />
+
+            <div className="bg-white border border-zinc-200 rounded-lg p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-zinc-500">
+                <span className="text-xs font-medium">Total Meetings</span>
+                <Clock className="w-4 h-4 text-zinc-400" />
+              </div>
+              <p className="text-2xl font-semibold tracking-tight text-zinc-900 mt-3 tabular-nums">
+                {loadingSummary ? '—' : totalMeetingsCount}
+              </p>
             </div>
-          </Link>
+
+            <Link
+              to="/events"
+              className="col-span-2 sm:col-span-1 bg-white border border-zinc-200 hover:border-zinc-300 rounded-lg p-4 flex flex-col justify-between transition-colors duration-150 group"
+            >
+              <div className="flex items-center justify-between text-zinc-500">
+                <span className="text-xs font-medium">Meeting Types</span>
+                <Link2 className="w-4 h-4 text-zinc-400 group-hover:text-[#2563eb] transition-colors duration-150" />
+              </div>
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <p className="text-2xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+                  {loadingSummary ? '—' : events.length}
+                </p>
+                {!loadingSummary && (
+                  <span className="text-[11px] text-zinc-500 tabular-nums">
+                    {activeEventTypesCount} active
+                  </span>
+                )}
+              </div>
+            </Link>
+          </div>
 
           <Link
             to="/availability"
-            className="bg-white border border-neutral-200 hover:border-neutral-300 rounded-lg p-5 shadow-xs flex items-center justify-between transition-colors group"
+            className="lg:col-span-5 bg-white border border-zinc-200 hover:border-zinc-300 rounded-lg p-4 flex flex-col justify-between transition-colors duration-150 group"
           >
-            <div>
-              <p className="text-xs text-neutral-500 font-medium">Time Zone</p>
-              <p className="text-sm font-semibold text-neutral-900 mt-2 truncate max-w-[170px]">
-                {user.timezone}
-              </p>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-500">Availability</span>
+              <span className="text-[11px] font-medium text-[#2563eb] inline-flex items-center gap-1">
+                <span>Manage</span>
+                <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform duration-150" />
+              </span>
             </div>
-            <div className="w-10 h-10 rounded-lg bg-neutral-100 group-hover:bg-neutral-900 group-hover:text-white flex items-center justify-center text-neutral-700 transition-colors">
-              <Clock className="w-5 h-5" />
+
+            <div className="mt-3 space-y-1.5">
+              {loadingSummary ? (
+                <div className="h-4 w-48 bg-zinc-100 rounded animate-pulse" />
+              ) : activeDays.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  {activeDays.map((day) => (
+                    <span
+                      key={day}
+                      className="px-2 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb] text-[11px] font-medium"
+                    >
+                      {day}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-zinc-500">No weekly hours configured yet.</p>
+              )}
+
+              <p className="text-[11px] text-zinc-500 font-mono flex items-center gap-1.5 pt-0.5">
+                <Globe className="w-3 h-3 text-zinc-400" />
+                <span>{user.timezone}</span>
+              </p>
             </div>
           </Link>
         </div>
 
-        <div className="space-y-4">
+        {/* Meetings Activity */}
+        <div className="space-y-4 pt-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200">
+            <div className="flex items-center flex-wrap gap-1">
+              {(
+                [
+                  { id: 'upcoming', label: 'Upcoming Meetings' },
+                  { id: 'past', label: 'Past Meetings' },
+                  { id: 'cancelled', label: 'Cancelled Meetings' },
+                ] as Array<{ id: BookingTab; label: string }>
+              ).map((tab) => {
+                const active = bookingTab === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setBookingTab(tab.id)
+                      setActionError(null)
+                      setActionSuccess(null)
+                    }}
+                    className={`px-3 py-2.5 text-xs font-medium border-b-2 -mb-px whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                      active
+                        ? 'border-[#2563eb] text-zinc-900 font-semibold'
+                        : 'border-transparent text-zinc-500 hover:text-zinc-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            <Link
+              to="/meetings"
+              className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-zinc-600 hover:text-zinc-900 pb-2 transition-colors duration-150"
+            >
+              <span>All meetings</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
           {actionError && (
-            <div className="border border-red-200 text-red-700 text-xs p-3 rounded-md flex items-center justify-between">
-              <span>{actionError}</span>
+            <div className="p-3 rounded-md border border-red-200 bg-red-50 text-red-700 text-xs flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                {actionError}
+              </span>
               <button
                 type="button"
                 onClick={() => setActionError(null)}
-                className="text-red-500 hover:text-red-700 font-bold ml-2 cursor-pointer"
+                className="text-red-500 hover:text-red-700 cursor-pointer"
+                aria-label="Dismiss error"
               >
-                ✕
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
           {actionSuccess && (
-            <div className="border border-emerald-200 text-emerald-700 text-xs p-3 rounded-md flex items-center justify-between">
-              <span>{actionSuccess}</span>
+            <div className="p-3 rounded-md border border-[#bfdbfe] bg-[#eff6ff] text-[#2563eb] text-xs flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                {actionSuccess}
+              </span>
               <button
                 type="button"
                 onClick={() => setActionSuccess(null)}
-                className="text-emerald-500 hover:text-emerald-700 font-bold ml-2 cursor-pointer"
+                className="text-[#2563eb]/70 hover:text-[#2563eb] cursor-pointer"
+                aria-label="Dismiss notification"
               >
-                ✕
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
-          <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
-            <div className="flex items-center space-x-4">
+          {loadingBookings ? (
+            <div className="bg-white border border-zinc-200 rounded-lg divide-y divide-zinc-100">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="p-4 sm:p-5 flex items-center justify-between gap-4">
+                  <div className="space-y-2 flex-1">
+                    <div className="h-3.5 w-36 bg-zinc-100 rounded animate-pulse" />
+                    <div className="h-3 w-56 bg-zinc-100 rounded animate-pulse" />
+                  </div>
+                  <div className="h-8 w-24 bg-zinc-100 rounded-md animate-pulse" />
+                </div>
+              ))}
+            </div>
+          ) : loadError ? (
+            <div className="bg-white border border-zinc-200 rounded-lg p-10 text-center">
+              <AlertCircle className="w-6 h-6 text-red-600 mx-auto mb-2.5" />
+              <h3 className="text-sm font-semibold text-zinc-900">Unable to load meetings</h3>
+              <p className="text-xs text-zinc-500 mt-1 mb-4">{loadError}</p>
               <button
-                onClick={() => setBookingTab('upcoming')}
-                className={`text-xs font-semibold pb-2 border-b-2 -mb-2 transition-colors cursor-pointer ${
-                  bookingTab === 'upcoming'
-                    ? 'border-neutral-900 text-neutral-900'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-900'
-                }`}
+                type="button"
+                onClick={() => loadBookingsPage(bookingTab)}
+                className="h-8 px-3.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                Upcoming Bookings
-              </button>
-              <button
-                onClick={() => setBookingTab('past')}
-                className={`text-xs font-semibold pb-2 border-b-2 -mb-2 transition-colors cursor-pointer ${
-                  bookingTab === 'past'
-                    ? 'border-neutral-900 text-neutral-900'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                Past Bookings
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry</span>
               </button>
             </div>
-
-            {events.length > 0 && (
-              <a
-                href={`/book/${user.username}/${events[0]?.slug}`}
-                target="_blank"
-                rel="noreferrer"
-                className="hidden sm:inline-flex items-center space-x-1 text-xs text-neutral-600 hover:text-neutral-900 font-medium"
-              >
-                <span>View Public Booking Link</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </a>
-            )}
-          </div>
-
-          {loadingBookings ? (
-            <div className="py-12 text-center text-neutral-500 text-xs">Loading bookings...</div>
           ) : bookings.length === 0 ? (
-            <div className="bg-white border border-neutral-200 rounded-lg p-10 text-center shadow-xs">
-              <div className="w-10 h-10 rounded-full bg-neutral-100 flex items-center justify-center text-neutral-400 mx-auto mb-3">
-                <Calendar className="w-5 h-5" />
+            <div className="bg-white border border-zinc-200 rounded-lg p-10 text-center">
+              <div className="w-9 h-9 rounded-md bg-zinc-100 flex items-center justify-center text-zinc-400 mx-auto mb-3">
+                <Calendar className="w-4.5 h-4.5" />
               </div>
-              <h3 className="text-xs font-semibold text-neutral-900 mb-1">
-                No {bookingTab} bookings
+              <h3 className="text-xs font-semibold text-zinc-900">
+                No {bookingTab} meetings
               </h3>
-              <p className="text-[11px] text-neutral-500 max-w-xs mx-auto">
+              <p className="text-xs text-zinc-500 max-w-xs mx-auto mt-1">
                 {bookingTab === 'upcoming'
-                  ? 'When guests schedule meetings via your booking links, they will appear here.'
-                  : 'Past meetings you have hosted will be listed here.'}
+                  ? 'When guests schedule meetings through your booking links, they will appear here.'
+                  : bookingTab === 'past'
+                  ? 'Past meetings you have hosted will be listed here.'
+                  : 'Cancelled meetings will be listed here.'}
               </p>
+              {bookingTab === 'upcoming' && events.length > 0 && (
+                <a
+                  href={`/book/${user.username}/${events[0].slug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 mt-4 text-xs font-medium text-[#2563eb] hover:underline"
+                >
+                  <span>Preview your booking page</span>
+                  <ArrowRight className="w-3 h-3" />
+                </a>
+              )}
             </div>
           ) : (
-            <div className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-100 shadow-xs">
-              {bookings.map((b) => {
-                const { dateStr, timeStr } = formatBookingDateTime(
-                  b.startTime,
-                  b.endTime,
-                  user.timezone
-                )
-                return (
-                  <div
-                    key={b.id}
-                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-neutral-50 transition-colors"
-                  >
-                    <div className="space-y-1.5 flex-1">
-                      <div className="flex items-center space-x-2">
-                        <span className="font-semibold text-xs text-neutral-900">
-                          {b.eventType?.name || 'Scheduled Meeting'}
-                        </span>
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium ${
-                            b.status === 'CONFIRMED'
-                              ? 'text-emerald-700 border border-emerald-200'
-                              : 'text-red-700 border border-red-200'
-                          }`}
-                        >
-                          {b.status}
-                        </span>
-                      </div>
+            <>
+              <div className="bg-white border border-zinc-200 rounded-lg divide-y divide-zinc-200/80">
+                {bookings.map((b) => {
+                  const { dateStr, timeStr } = formatBookingDateTime(
+                    b.startTime,
+                    b.endTime,
+                    user.timezone
+                  )
+                  return (
+                    <div
+                      key={b.id}
+                      className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4 hover:bg-zinc-50/70 transition-colors duration-150"
+                    >
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[13px] text-zinc-900">
+                            {b.eventType?.name || 'Scheduled Meeting'}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                              b.status === 'CONFIRMED'
+                                ? 'bg-[#eff6ff] text-[#2563eb] border-[#bfdbfe]'
+                                : 'bg-red-50 text-red-700 border-red-200'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                b.status === 'CONFIRMED' ? 'bg-[#2563eb]' : 'bg-red-600'
+                              }`}
+                            />
+                            {b.status === 'CONFIRMED' ? 'Confirmed' : 'Cancelled'}
+                          </span>
+                        </div>
 
-                      <div className="flex items-center space-x-3 text-xs text-neutral-600">
-                        <div className="flex items-center space-x-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-neutral-400" />
-                          <span>{dateStr}</span>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-600">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                            {dateStr}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-zinc-400" />
+                            {timeStr}
+                          </span>
                         </div>
-                        <span>•</span>
-                        <div className="flex items-center space-x-1.5">
-                          <Clock className="w-3.5 h-3.5 text-neutral-400" />
-                          <span>{timeStr}</span>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center space-x-3 text-xs text-neutral-500 pt-1">
-                        <div className="flex items-center space-x-1.5">
-                          <UserCheck className="w-3.5 h-3.5 text-neutral-400" />
-                          <span>{b.guestName}</span>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 pt-0.5">
+                          <span className="inline-flex items-center gap-1.5">
+                            <UserCheck className="w-3.5 h-3.5 text-zinc-400" />
+                            <span className="text-zinc-700 font-medium">{b.guestName}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <Mail className="w-3.5 h-3.5 text-zinc-400" />
+                            {b.guestEmail}
+                          </span>
+                          {b.eventType?.location && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-zinc-400" />
+                              {b.eventType.location}
+                            </span>
+                          )}
                         </div>
-                        <span>•</span>
-                        <div className="flex items-center space-x-1.5">
-                          <Mail className="w-3.5 h-3.5 text-neutral-400" />
-                          <span>{b.guestEmail}</span>
-                        </div>
-                        {b.eventType?.location && (
-                          <>
-                            <span>•</span>
-                            <div className="flex items-center space-x-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-neutral-400" />
-                              <span>{b.eventType.location}</span>
-                            </div>
-                          </>
+
+                        {b.answers && b.answers.length > 0 && (
+                          <div className="mt-2.5 pt-2.5 border-t border-zinc-100 space-y-1 bg-zinc-50 px-3 py-2 rounded-md">
+                            <p className="text-[11px] font-medium text-zinc-500">Guest responses</p>
+                            {b.answers.map((ans) => (
+                              <p key={ans.id || ans.label} className="text-xs text-zinc-700">
+                                <span className="font-medium text-zinc-900">{ans.label}: </span>
+                                {ans.value}
+                              </p>
+                            ))}
+                          </div>
                         )}
                       </div>
 
-                      {b.answers && b.answers.length > 0 && (
-                        <div className="mt-3 pt-2.5 border-t border-neutral-100 space-y-1 bg-neutral-50/80 p-2.5 rounded">
-                          <p className="text-[11px] font-semibold text-neutral-700">Guest Responses:</p>
-                          {b.answers.map((ans) => (
-                            <div key={ans.id || ans.label} className="text-xs">
-                              <span className="font-medium text-neutral-700">{ans.label}: </span>
-                              <span className="text-neutral-600">{ans.value}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                      {b.status === 'CONFIRMED' && (
+                        <div className="flex flex-wrap items-center gap-2 lg:self-center shrink-0">
+                          <a
+                            href={generateGoogleCalendarUrl({
+                              title: `${b.eventType?.name || 'Meeting'} with ${b.guestName}`,
+                              startTime: b.startTime,
+                              endTime: b.endTime,
+                              description: b.eventType?.description,
+                              guestName: b.guestName,
+                              guestEmail: b.guestEmail,
+                              hostName: user.name,
+                              hostEmail: user.email,
+                              location: b.eventType?.location || undefined,
+                              answers: b.answers,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-8 px-2.5 rounded-md border border-zinc-200 hover:border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150"
+                            title="Add to Google Calendar"
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5 text-zinc-500" />
+                            <span>Calendar</span>
+                          </a>
 
-                    {b.status === 'CONFIRMED' && (
-                      <div className="flex items-center space-x-2 sm:self-center shrink-0">
-                        <a
-                          href={generateGoogleCalendarUrl({
-                            title: `${b.eventType?.name || 'Meeting'} with ${b.guestName}`,
-                            startTime: b.startTime,
-                            endTime: b.endTime,
-                            description: b.eventType?.description,
-                            guestName: b.guestName,
-                            guestEmail: b.guestEmail,
-                            hostName: user.name,
-                            hostEmail: user.email,
-                            location: b.eventType?.location || undefined,
-                            answers: b.answers,
-                          })}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-medium text-neutral-700 hover:text-neutral-900 border border-neutral-200 hover:border-neutral-400 bg-white px-2.5 py-1.5 rounded-md transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs"
-                          title="Add to Google Calendar"
-                        >
-                          <CalendarPlus className="w-3.5 h-3.5 text-neutral-500" />
-                          <span className="hidden sm:inline">Add to Calendar</span>
-                        </a>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReschedule(b)}
-                          className="text-xs font-medium text-neutral-700 hover:text-neutral-900 border border-neutral-200 hover:border-neutral-400 bg-white px-3 py-1.5 rounded-md transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs"
-                        >
-                          <CalendarSync className="w-3.5 h-3.5 text-neutral-500" />
-                          <span>Reschedule</span>
-                        </button>
-
-                        {confirmingCancelId === b.id ? (
-                          <div className="flex items-center space-x-2 bg-neutral-100 p-1.5 rounded-md">
-                            <span className="text-[11px] font-medium text-neutral-700 mr-1">
-                              Cancel?
-                            </span>
-                            <button
-                              type="button"
-                              disabled={cancellingId === b.id}
-                              onClick={() => handleCancelBooking(b.id)}
-                              className="px-2 py-1 text-[11px] font-medium text-red-600 rounded transition-colors disabled:opacity-50 cursor-pointer"
-                            >
-                              {cancellingId === b.id ? 'Cancelling...' : 'Yes'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={cancellingId === b.id}
-                              onClick={() => setConfirmingCancelId(null)}
-                              className="px-2 py-1 text-[11px] font-medium text-neutral-600 hover:text-neutral-900 rounded transition-colors disabled:opacity-50 cursor-pointer"
-                            >
-                              Dismiss
-                            </button>
-                          </div>
-                        ) : (
                           <button
                             type="button"
                             onClick={() => {
                               setActionError(null)
                               setActionSuccess(null)
-                              setConfirmingCancelId(b.id)
+                              setReschedulingBooking(b)
                             }}
-                            className="text-xs font-medium text-neutral-600 hover:text-red-700 border border-neutral-200 hover:border-red-200 px-3 py-1.5 rounded-md transition-colors cursor-pointer"
+                            className="h-8 px-2.5 rounded-md border border-zinc-200 hover:border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                          >
+                            <CalendarSync className="w-3.5 h-3.5 text-zinc-500" />
+                            <span>Reschedule</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActionError(null)
+                              setActionSuccess(null)
+                              setCancelTarget(b)
+                            }}
+                            className="h-8 px-2.5 rounded-md border border-zinc-200 hover:border-red-200 bg-white hover:bg-red-50 text-zinc-600 hover:text-red-700 text-xs font-medium transition-colors duration-150 cursor-pointer"
                           >
                             Cancel
                           </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              {hasMore && (
+                <div className="pt-1 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={handleLoadMore}
+                    disabled={loadingMore}
+                    className="h-8 px-4 rounded-md border border-zinc-200 hover:border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    {loadingMore ? 'Loading more...' : 'Load More'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
-
-          {!loadingBookings && bookings.length > 0 && hasMore && (
-            <div className="pt-2 flex justify-center">
-              <button
-                type="button"
-                onClick={handleLoadMore}
-                disabled={loadingMore}
-                className="text-xs font-medium text-neutral-700 hover:text-neutral-900 border border-neutral-200 hover:border-neutral-400 bg-white px-4 py-2 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
-              >
-                {loadingMore ? 'Loading more...' : 'Load More'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <div className="mb-3">
-            <h2 className="text-sm font-semibold text-neutral-900">Account Details</h2>
-            <p className="text-xs text-neutral-500">Your personal profile and scheduling configuration</p>
-          </div>
-
-          <div className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-100 shadow-xs">
-            <div className="p-4 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="w-8 h-8 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600">
-                  <User className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs text-neutral-500">Full Name</p>
-                  <p className="text-sm font-medium text-neutral-900">{user.name}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="w-8 h-8 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600">
-                  <AtSign className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs text-neutral-500">Username</p>
-                  <p className="text-sm font-medium text-neutral-900">@{user.username}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="w-8 h-8 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600">
-                  <Mail className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs text-neutral-500">Email Address</p>
-                  <p className="text-sm font-medium text-neutral-900">{user.email}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="w-8 h-8 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600">
-                  <Globe className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs text-neutral-500">Timezone</p>
-                  <p className="text-sm font-medium text-neutral-900">{user.timezone}</p>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
-      {reschedulingBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-xl border border-neutral-200 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
-            <div className="flex items-start justify-between border-b border-neutral-100 pb-3">
-              <div>
-                <h2 className="text-base font-semibold text-neutral-900 flex items-center space-x-2">
-                  <CalendarSync className="w-4 h-4 text-neutral-700" />
-                  <span>Reschedule Meeting</span>
-                </h2>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  {reschedulingBooking.guestName} — {reschedulingBooking.eventType?.name}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseReschedule}
-                className="w-7 h-7 rounded-md border border-neutral-200 hover:bg-neutral-100 flex items-center justify-center text-neutral-500 hover:text-neutral-900 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title="Cancel this meeting?"
+        description={
+          cancelTarget
+            ? `This will cancel your meeting "${cancelTarget.eventType?.name || 'Meeting'}" with ${cancelTarget.guestName} and notify both of you by email.`
+            : ''
+        }
+        confirmLabel="Cancel meeting"
+        cancelLabel="Keep meeting"
+        destructive
+        loading={cancelling}
+        onConfirm={handleConfirmCancel}
+        onCancel={() => setCancelTarget(null)}
+      />
 
-            {rescheduleError && (
-              <div className="p-3.5 rounded-md border border-red-200 bg-red-50 text-red-700 text-xs flex items-center space-x-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{rescheduleError}</span>
-              </div>
-            )}
-
-            <div className="p-3 bg-neutral-50 rounded-md border border-neutral-200 text-xs text-neutral-600 space-y-1">
-              <p className="font-semibold text-neutral-800">Current Scheduled Time:</p>
-              <p>
-                {formatBookingDateTime(
-                  reschedulingBooking.startTime,
-                  reschedulingBooking.endTime,
-                  user.timezone
-                ).dateStr}{' '}
-                at{' '}
-                {formatBookingDateTime(
-                  reschedulingBooking.startTime,
-                  reschedulingBooking.endTime,
-                  user.timezone
-                ).timeStr}{' '}
-                ({user.timezone})
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              <div className="border border-neutral-200 rounded-lg p-4 bg-white">
-                <div className="flex items-center justify-between mb-4">
-                  <span className="text-sm font-semibold text-neutral-900">
-                    {monthNames[month]} {year}
-                  </span>
-                  <div className="flex items-center space-x-1">
-                    <button
-                      type="button"
-                      onClick={prevMonth}
-                      disabled={
-                        currentMonth.getFullYear() === today.getFullYear() &&
-                        currentMonth.getMonth() === today.getMonth()
-                      }
-                      className="w-7 h-7 rounded border border-neutral-200 hover:bg-neutral-50 flex items-center justify-center text-neutral-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={nextMonth}
-                      className="w-7 h-7 rounded border border-neutral-200 hover:bg-neutral-50 flex items-center justify-center text-neutral-600 transition-colors cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-7 gap-1 text-center mb-1">
-                  {dayHeaders.map((dh) => (
-                    <div key={dh} className="text-[11px] font-medium text-neutral-400 py-1">
-                      {dh}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-7 gap-1">
-                  {Array.from({ length: firstDay }).map((_, i) => (
-                    <div key={`empty-${i}`} className="h-9" />
-                  ))}
-
-                  {Array.from({ length: daysInMonth }).map((_, i) => {
-                    const dayNum = i + 1
-                    const dateKey = formatDateKey(dayNum)
-                    const disabled = isDateDisabled(dayNum)
-                    const isSelected = selectedDate === dateKey
-
-                    return (
-                      <button
-                        key={dateKey}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => setSelectedDate(dateKey)}
-                        className={`h-9 rounded-md text-xs font-medium flex items-center justify-center transition-colors cursor-pointer ${
-                          disabled
-                            ? 'text-neutral-300 cursor-not-allowed'
-                            : isSelected
-                            ? 'bg-neutral-900 text-white font-semibold'
-                            : 'text-neutral-800 hover:bg-neutral-100'
-                        }`}
-                      >
-                        {dayNum}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {selectedDate && (
-                <div className="border border-neutral-200 rounded-lg p-4 bg-white space-y-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-900">
-                    Available Times for {selectedDate}
-                  </h3>
-
-                  {loadingSlots ? (
-                    <div className="py-6 text-center text-neutral-500 text-xs">
-                      Loading available slots...
-                    </div>
-                  ) : slots.length === 0 ? (
-                    <div className="py-6 text-center text-neutral-500 text-xs">
-                      No available slots on this date.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
-                      {slots.map((slot) => {
-                        const isSelected = selectedSlot?.time === slot.time
-                        return (
-                          <button
-                            key={slot.time}
-                            type="button"
-                            onClick={() => setSelectedSlot(slot)}
-                            className={`h-9 px-2 rounded-md text-xs font-medium border flex items-center justify-between transition-colors cursor-pointer ${
-                              isSelected
-                                ? 'bg-neutral-900 border-neutral-900 text-white shadow-xs'
-                                : 'bg-white border-neutral-300 text-neutral-800 hover:border-neutral-900 hover:bg-neutral-50'
-                            }`}
-                          >
-                            <span>{formatSlotTime(slot.time)}</span>
-                            {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-white" />}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {selectedSlot && (
-              <div className="p-3.5 border border-emerald-200 rounded-md text-xs text-emerald-900 space-y-1">
-                <p className="font-semibold">New Selected Slot:</p>
-                <p>
-                  {selectedDate} at {formatSlotTime(selectedSlot.time)} ({user.timezone})
-                </p>
-              </div>
-            )}
-
-            <div className="pt-2 flex items-center space-x-3">
-              <button
-                type="button"
-                onClick={handleCloseReschedule}
-                className="h-10 px-4 rounded-md border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-medium cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!selectedSlot || reschedulingSubmitting}
-                onClick={handleConfirmReschedule}
-                className="flex-1 h-10 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <span>{reschedulingSubmitting ? 'Rescheduling...' : 'Confirm Reschedule'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <RescheduleModal
+        booking={reschedulingBooking}
+        hostUsername={user.username}
+        hostTimezone={user.timezone}
+        onClose={() => setReschedulingBooking(null)}
+        onRescheduled={(updated) => {
+          setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
+          setActionSuccess(`Meeting with ${updated.guestName} rescheduled.`)
+          setReschedulingBooking(null)
+        }}
+      />
     </AppLayout>
   )
 }
-

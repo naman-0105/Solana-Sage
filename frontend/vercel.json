@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://api.intime.namangoyal.dev/api/:path*"
+      "destination": "https://api.booktime.namangoyal.dev/api/:path*"
     },
     {
       "source": "/(.*)",

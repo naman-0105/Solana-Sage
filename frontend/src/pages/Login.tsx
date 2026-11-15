@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { Calendar, Lock, Mail, ArrowRight } from 'lucide-react'
+import { BrandLogo } from '../components/BrandLogo'
+import { Lock, Mail, ArrowRight } from 'lucide-react'
 
 export const Login = () => {
   const [emailOrUsername, setEmailOrUsername] = useState('')
@@ -47,17 +48,17 @@ export const Login = () => {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-50 flex items-center justify-center p-4 sm:p-6">
+    <div className="min-h-screen bg-[#f8f9fa] flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-sm">
-        <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-neutral-900 text-white mb-3 shadow-xs">
-            <Calendar className="w-5 h-5" />
-          </div>
-          <h1 className="text-xl font-semibold tracking-tight text-neutral-900">Sign in to InTime</h1>
-          <p className="text-sm text-neutral-500 mt-1">Manage your schedule and availability</p>
+        <div className="text-center mb-6 flex flex-col items-center">
+          <Link to="/" className="mb-4">
+            <BrandLogo size="md" />
+          </Link>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-900">Sign in to BookTime</h1>
+          <p className="text-xs text-zinc-500 mt-1">Meetings, made simple.</p>
         </div>
 
-        <div className="bg-white border border-neutral-200 rounded-lg p-6 shadow-xs">
+        <div className="bg-white border border-zinc-200 rounded-lg p-6">
           {error && (
             <div className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs leading-relaxed">
               {error}
@@ -142,7 +143,7 @@ export const Login = () => {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full h-10 bg-neutral-900 hover:bg-neutral-800 text-white text-sm font-medium rounded-md flex items-center justify-center space-x-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer mt-1"
+              className="w-full h-9.5 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer mt-1"
             >
               <span>{isSubmitting ? 'Signing in...' : 'Sign in'}</span>
               <ArrowRight className="w-4 h-4" />

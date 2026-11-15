@@ -21,13 +21,14 @@ export const availabilityService = {
   },
 
   async setAvailability(
-    rules: Array<{ dayOfWeek: number; startTime: string; endTime: string }>
+    rules: Array<{ dayOfWeek: number; startTime: string; endTime: string }>,
+    timezone?: string
   ): Promise<AvailabilityRule[]> {
     const res = await fetch(API_BASE, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ rules }),
+      body: JSON.stringify(timezone ? { rules, timezone } : { rules }),
     })
     const json: AvailabilityResponse = await res.json()
     if (!res.ok) {

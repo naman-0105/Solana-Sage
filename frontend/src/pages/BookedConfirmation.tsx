@@ -252,7 +252,7 @@ export const BookedConfirmation = () => {
           <p className="text-xs text-neutral-500 mb-6">{error || 'Unable to locate this booking.'}</p>
           <Link
             to="/"
-            className="inline-flex items-center space-x-2 h-9 px-4 bg-neutral-900 text-white text-xs font-medium rounded-md hover:bg-neutral-800 transition-colors"
+            className="inline-flex items-center space-x-2 h-9 px-4 bg-[#2563eb] text-white text-xs font-medium rounded-md hover:bg-[#1d4ed8] transition-colors duration-150"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Go to Homepage</span>
@@ -408,7 +408,7 @@ export const BookedConfirmation = () => {
                   })}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full h-10 px-4 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium flex items-center justify-center space-x-2 transition-colors cursor-pointer shadow-xs"
+                  className="w-full h-10 px-4 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium flex items-center justify-center space-x-2 transition-colors duration-150 cursor-pointer"
                 >
                   <CalendarPlus className="w-4 h-4" />
                   <span>Add to Google Calendar</span>
@@ -576,8 +576,8 @@ export const BookedConfirmation = () => {
                           disabled
                             ? 'text-neutral-300 cursor-not-allowed'
                             : isSelected
-                            ? 'bg-neutral-900 text-white font-semibold'
-                            : 'text-neutral-800 hover:bg-neutral-100'
+                            ? 'bg-[#2563eb] text-white font-semibold'
+                            : 'text-zinc-800 hover:bg-zinc-100'
                         }`}
                       >
                         {dayNum}
@@ -612,8 +612,8 @@ export const BookedConfirmation = () => {
                             onClick={() => setSelectedSlot(slot)}
                             className={`h-9 px-2 rounded-md text-xs font-medium border flex items-center justify-between transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-neutral-900 border-neutral-900 text-white shadow-xs'
-                                : 'bg-white border-neutral-300 text-neutral-800 hover:border-neutral-900 hover:bg-neutral-50'
+                                ? 'bg-[#2563eb] border-[#2563eb] text-white shadow-xs'
+                                : 'bg-white border-zinc-200 text-zinc-800 hover:border-[#2563eb] hover:bg-[#eff6ff]/60'
                             }`}
                           >
                             <span>{formatSlotTime(slot.time)}</span>
@@ -628,7 +628,7 @@ export const BookedConfirmation = () => {
             </div>
 
             {selectedSlot && (
-              <div className="p-3.5 border border-emerald-200 rounded-md text-xs text-emerald-900 space-y-1">
+              <div className="p-3.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-md text-xs text-[#1d4ed8] space-y-1">
                 <p className="font-semibold">New Selected Slot:</p>
                 <p>
                   {selectedDate} at {formatSlotTime(selectedSlot.time)} (
@@ -649,7 +649,7 @@ export const BookedConfirmation = () => {
                 type="button"
                 disabled={!selectedSlot || reschedulingSubmitting}
                 onClick={handleConfirmReschedule}
-                className="flex-1 h-10 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="flex-1 h-10 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors duration-150"
               >
                 <span>
                   {reschedulingSubmitting ? 'Rescheduling...' : 'Confirm Reschedule'}

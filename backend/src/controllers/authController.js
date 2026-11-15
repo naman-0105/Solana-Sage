@@ -66,7 +66,13 @@ export const register = async (req, res, next) => {
     const token = generateToken(user.id)
     sendTokenCookie(res, token)
 
-    return res.status(201).json({ user })
+    return res.status(201).json({
+      user: {
+        ...user,
+        hasAvailability: false,
+        hasCompletedOnboarding: false,
+      },
+    })
   } catch (error) {
     next(error)
   }
@@ -97,6 +103,11 @@ export const login = async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid credentials' })
     }
 
+    const [availabilityCount, eventTypeCount] = await Promise.all([
+      prisma.availabilityRule.count({ where: { userId: user.id } }),
+      prisma.eventType.count({ where: { userId: user.id } }),
+    ])
+
     const token = generateToken(user.id)
     sendTokenCookie(res, token)
 
@@ -109,6 +120,8 @@ export const login = async (req, res, next) => {
         timezone: user.timezone,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
+        hasAvailability: availabilityCount > 0,
+        hasCompletedOnboarding: availabilityCount > 0 || eventTypeCount > 0,
       },
     })
   } catch (error) {
@@ -246,10 +259,20 @@ export const handleGoogleCallback = async (req, res) => {
       })
     }
 
+    const [availabilityCount, eventTypeCount] = await Promise.all([
+      prisma.availabilityRule.count({ where: { userId: user.id } }),
+      prisma.eventType.count({ where: { userId: user.id } }),
+    ])
+    const hasCompletedOnboarding = availabilityCount > 0 || eventTypeCount > 0
+
     const jwtToken = generateToken(user.id)
     sendTokenCookie(res, jwtToken)
 
-    return res.redirect(`${clientUrl}/dashboard`)
+    return res.redirect(
+      hasCompletedOnboarding
+        ? `${clientUrl}/dashboard`
+        : `${clientUrl}/onboarding/availability`
+    )
   } catch (err) {
     return res.redirect(`${clientUrl}/login?error=google_server_error`)
   }

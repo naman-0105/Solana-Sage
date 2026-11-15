@@ -3,10 +3,12 @@ import { AuthProvider } from './context/AuthContext'
 import { Login } from './pages/Login'
 import { Register } from './pages/Register'
 import { Dashboard } from './pages/Dashboard'
+import { Meetings } from './pages/Meetings'
 import { EventsList } from './pages/EventsList'
 import { EventCreate } from './pages/EventCreate'
 import { EventEdit } from './pages/EventEdit'
 import { Availability } from './pages/Availability'
+import { OnboardingAvailability } from './pages/OnboardingAvailability'
 import { PublicBooking } from './pages/PublicBooking'
 import { BookedConfirmation } from './pages/BookedConfirmation'
 import { Landing } from './pages/Landing'
@@ -22,6 +24,22 @@ function App() {
           <Route path="/register" element={<Register />} />
           <Route path="/book/:username/:eventSlug" element={<PublicBooking />} />
           <Route path="/booked/:token" element={<BookedConfirmation />} />
+          <Route
+            path="/onboarding/availability"
+            element={
+              <ProtectedRoute allowIncompleteOnboarding>
+                <OnboardingAvailability />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/meetings"
+            element={
+              <ProtectedRoute>
+                <Meetings />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/events"
             element={

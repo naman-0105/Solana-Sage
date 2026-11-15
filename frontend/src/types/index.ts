@@ -4,6 +4,8 @@ export interface User {
   email: string
   username: string
   timezone: string
+  hasAvailability?: boolean
+  hasCompletedOnboarding?: boolean
   maxBookingsCount?: number | null
   maxBookingsPeriod?: 'DAY' | string | null
   createdAt: string

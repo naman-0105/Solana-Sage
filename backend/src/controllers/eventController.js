@@ -53,6 +53,18 @@ export const getEventById = async (req, res, next) => {
 
 export const createEvent = async (req, res, next) => {
   try {
+    const [availabilityCount, existingEventCount] = await Promise.all([
+      prisma.availabilityRule.count({ where: { userId: req.user.id } }),
+      prisma.eventType.count({ where: { userId: req.user.id } }),
+    ])
+
+    if (availabilityCount === 0 && existingEventCount === 0) {
+      return res.status(403).json({
+        error: 'Please configure and save your availability before creating your first meeting type.',
+        code: 'AVAILABILITY_REQUIRED',
+      })
+    }
+
     const {
       name,
       slug,

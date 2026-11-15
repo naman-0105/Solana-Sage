@@ -1,42 +1,39 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import {
+  DAYS_CONFIG,
+  WeeklyAvailabilityEditor,
+  type DaySchedule,
+} from '../components/WeeklyAvailabilityEditor'
 import { availabilityService } from '../services/availabilityService'
+import { getTimezoneOptions } from '../utils/timezones'
 import type { AvailabilityOverride } from '../types'
-import { Plus, Trash2, Globe, Check, AlertCircle, Calendar as CalendarIcon, Clock, Shield } from 'lucide-react'
-
-interface TimeInterval {
-  startTime: string
-  endTime: string
-}
-
-interface DaySchedule {
-  dayOfWeek: number
-  dayName: string
-  isEnabled: boolean
-  intervals: TimeInterval[]
-}
-
-const DAYS_CONFIG = [
-  { dayOfWeek: 1, dayName: 'Monday' },
-  { dayOfWeek: 2, dayName: 'Tuesday' },
-  { dayOfWeek: 3, dayName: 'Wednesday' },
-  { dayOfWeek: 4, dayName: 'Thursday' },
-  { dayOfWeek: 5, dayName: 'Friday' },
-  { dayOfWeek: 6, dayName: 'Saturday' },
-  { dayOfWeek: 0, dayName: 'Sunday' },
-]
+import {
+  AlertCircle,
+  Calendar as CalendarIcon,
+  Check,
+  Clock,
+  Globe,
+  Info,
+  Shield,
+  Trash2,
+} from 'lucide-react'
 
 export const Availability = () => {
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const [activeTab, setActiveTab] = useState<'weekly' | 'overrides' | 'limits'>('weekly')
 
   const [schedule, setSchedule] = useState<DaySchedule[]>([])
+  const [timezone, setTimezone] = useState(() => user?.timezone || 'UTC')
   const [loadingSchedule, setLoadingSchedule] = useState(true)
   const [savingSchedule, setSavingSchedule] = useState(false)
 
   const [overrides, setOverrides] = useState<AvailabilityOverride[]>([])
   const [loadingOverrides, setLoadingOverrides] = useState(true)
   const [addingOverride, setAddingOverride] = useState(false)
+  const [deleteOverrideTarget, setDeleteOverrideTarget] = useState<AvailabilityOverride | null>(null)
+  const [deletingOverride, setDeletingOverride] = useState(false)
 
   const [hostLimitEnabled, setHostLimitEnabled] = useState(false)
   const [hostMaxBookingsCount, setHostMaxBookingsCount] = useState<number>(10)
@@ -50,6 +47,14 @@ export const Availability = () => {
 
   const [error, setError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+
+  const timezoneOptions = useMemo(() => getTimezoneOptions(timezone), [timezone])
+
+  useEffect(() => {
+    if (user?.timezone) {
+      setTimezone(user.timezone)
+    }
+  }, [user?.timezone])
 
   const loadWeeklyAvailability = async () => {
     try {
@@ -81,11 +86,7 @@ export const Availability = () => {
 
       setSchedule(initialSchedule)
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to load availability rules')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to load availability rules')
     } finally {
       setLoadingSchedule(false)
     }
@@ -97,11 +98,7 @@ export const Availability = () => {
       const data = await availabilityService.getOverrides()
       setOverrides(data)
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to load overrides')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to load date overrides')
     } finally {
       setLoadingOverrides(false)
     }
@@ -118,11 +115,7 @@ export const Availability = () => {
         setHostLimitEnabled(false)
       }
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to load booking limits')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to load meeting limits')
     } finally {
       setLoadingLimits(false)
     }
@@ -134,98 +127,9 @@ export const Availability = () => {
     loadHostLimits()
   }, [])
 
-  const handleSaveHostLimits = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setSuccessMessage('')
-    setSavingLimits(true)
-
-    try {
-      await availabilityService.setHostLimits({
-        maxBookingsCount: hostLimitEnabled && hostMaxBookingsCount > 0 ? hostMaxBookingsCount : null,
-        maxBookingsPeriod: hostLimitEnabled && hostMaxBookingsCount > 0 ? 'DAY' : null,
-      })
-      setSuccessMessage('Host booking limits saved successfully')
-      setTimeout(() => setSuccessMessage(''), 3000)
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to save host booking limits')
-      }
-    } finally {
-      setSavingLimits(false)
-    }
-  }
-
-  const toggleDay = (dayOfWeek: number) => {
-    setSchedule((prev) =>
-      prev.map((d) => {
-        if (d.dayOfWeek !== dayOfWeek) return d
-        const nextEnabled = !d.isEnabled
-        return {
-          ...d,
-          isEnabled: nextEnabled,
-          intervals:
-            d.intervals.length === 0
-              ? [{ startTime: '09:00', endTime: '17:00' }]
-              : d.intervals,
-        }
-      })
-    )
-  }
-
-  const addInterval = (dayOfWeek: number) => {
-    setSchedule((prev) =>
-      prev.map((d) => {
-        if (d.dayOfWeek !== dayOfWeek) return d
-        const lastInterval = d.intervals[d.intervals.length - 1]
-        let newStart = '17:00'
-        let newEnd = '18:00'
-        if (lastInterval) {
-          newStart = lastInterval.endTime
-          const [h, m] = newStart.split(':').map(Number)
-          const endH = Math.min(23, h + 1)
-          newEnd = `${String(endH).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-        }
-        return {
-          ...d,
-          intervals: [...d.intervals, { startTime: newStart, endTime: newEnd }],
-        }
-      })
-    )
-  }
-
-  const removeInterval = (dayOfWeek: number, index: number) => {
-    setSchedule((prev) =>
-      prev.map((d) => {
-        if (d.dayOfWeek !== dayOfWeek) return d
-        const updated = d.intervals.filter((_, i) => i !== index)
-        return {
-          ...d,
-          isEnabled: updated.length > 0,
-          intervals: updated.length > 0 ? updated : [{ startTime: '09:00', endTime: '17:00' }],
-        }
-      })
-    )
-  }
-
-  const updateInterval = (
-    dayOfWeek: number,
-    index: number,
-    field: 'startTime' | 'endTime',
-    value: string
-  ) => {
-    setSchedule((prev) =>
-      prev.map((d) => {
-        if (d.dayOfWeek !== dayOfWeek) return d
-        const updated = d.intervals.map((inv, i) => {
-          if (i !== index) return inv
-          return { ...inv, [field]: value }
-        })
-        return { ...d, intervals: updated }
-      })
-    )
+  const showSuccess = (message: string) => {
+    setSuccessMessage(message)
+    setTimeout(() => setSuccessMessage(''), 3500)
   }
 
   const handleSaveWeekly = async () => {
@@ -235,7 +139,6 @@ export const Availability = () => {
 
     try {
       const flattenedRules: Array<{ dayOfWeek: number; startTime: string; endTime: string }> = []
-
       for (const day of schedule) {
         if (day.isEnabled) {
           for (const interval of day.intervals) {
@@ -248,15 +151,11 @@ export const Availability = () => {
         }
       }
 
-      await availabilityService.setAvailability(flattenedRules)
-      setSuccessMessage('Weekly availability saved successfully')
-      setTimeout(() => setSuccessMessage(''), 3000)
+      await availabilityService.setAvailability(flattenedRules, timezone)
+      await refreshUser()
+      showSuccess('Your availability is saved.')
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to save availability')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to save availability')
     } finally {
       setSavingSchedule(false)
     }
@@ -265,7 +164,7 @@ export const Availability = () => {
   const handleAddOverride = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!overrideDate) {
-      setError('Please select a date for the override')
+      setError('Please select a date for the override.')
       return
     }
 
@@ -288,35 +187,45 @@ export const Availability = () => {
 
       setOverrideDate('')
       setOverrideIsAvailable(false)
-      setSuccessMessage('Date override added successfully')
-      setTimeout(() => setSuccessMessage(''), 3000)
+      showSuccess('Date override saved.')
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to add override')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to add date override')
     } finally {
       setAddingOverride(false)
     }
   }
 
-  const handleDeleteOverride = async (id: string, dateStr: string) => {
-    if (!window.confirm(`Delete override for ${formatDisplayDate(dateStr)}?`)) {
-      return
+  const handleConfirmDeleteOverride = async () => {
+    if (!deleteOverrideTarget) return
+    try {
+      setDeletingOverride(true)
+      await availabilityService.deleteOverride(deleteOverrideTarget.id)
+      setOverrides((prev) => prev.filter((o) => o.id !== deleteOverrideTarget.id))
+      setDeleteOverrideTarget(null)
+      showSuccess('Date override removed.')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to delete date override')
+    } finally {
+      setDeletingOverride(false)
     }
+  }
+
+  const handleSaveHostLimits = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    setSuccessMessage('')
+    setSavingLimits(true)
 
     try {
-      await availabilityService.deleteOverride(id)
-      setOverrides((prev) => prev.filter((o) => o.id !== id))
-      setSuccessMessage('Date override removed')
-      setTimeout(() => setSuccessMessage(''), 3000)
+      await availabilityService.setHostLimits({
+        maxBookingsCount: hostLimitEnabled && hostMaxBookingsCount > 0 ? hostMaxBookingsCount : null,
+        maxBookingsPeriod: hostLimitEnabled && hostMaxBookingsCount > 0 ? 'DAY' : null,
+      })
+      showSuccess('Daily meeting limit saved.')
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to delete override')
-      }
+      setError(err instanceof Error ? err.message : 'Failed to save daily meeting limit')
+    } finally {
+      setSavingLimits(false)
     }
   }
 
@@ -338,45 +247,40 @@ export const Availability = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-neutral-200">
+    <div className="max-w-4xl space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-5 border-b border-zinc-200">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-neutral-900">
-            Availability
-          </h1>
-          <p className="text-sm text-neutral-500 mt-1">
-            Configure your standard weekly schedule and date-specific overrides.
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-900">Availability</h1>
+          <p className="text-xs text-zinc-500 mt-1">
+            Set the weekly hours, timezone, date overrides, and daily limits that control when guests can book.
           </p>
         </div>
 
         {activeTab === 'weekly' && (
           <button
+            type="button"
             onClick={handleSaveWeekly}
             disabled={savingSchedule || loadingSchedule}
-            className="inline-flex items-center justify-center space-x-2 h-9 px-4 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md transition-colors shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
           >
-            {savingSchedule ? (
-              <span>Saving...</span>
-            ) : (
-              <>
-                <Check className="w-3.5 h-3.5" />
-                <span>Save Changes</span>
-              </>
-            )}
+            <Check className="w-3.5 h-3.5" />
+            <span>{savingSchedule ? 'Saving...' : 'Save Changes'}</span>
           </button>
         )}
       </div>
 
-      <div className="flex border-b border-neutral-200">
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200">
         <button
+          type="button"
           onClick={() => {
             setActiveTab('weekly')
             setError('')
           }}
-          className={`px-4 py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer flex items-center space-x-2 ${
+          className={`px-3.5 py-2.5 text-xs font-medium border-b-2 -mb-px whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer ${
             activeTab === 'weekly'
-              ? 'border-neutral-900 text-neutral-900 font-semibold'
-              : 'border-transparent text-neutral-500 hover:text-neutral-900'
+              ? 'border-[#2563eb] text-zinc-900 font-semibold'
+              : 'border-transparent text-zinc-500 hover:text-zinc-900'
           }`}
         >
           <Clock className="w-3.5 h-3.5" />
@@ -384,209 +288,158 @@ export const Availability = () => {
         </button>
 
         <button
+          type="button"
           onClick={() => {
             setActiveTab('overrides')
             setError('')
           }}
-          className={`px-4 py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer flex items-center space-x-2 ${
+          className={`px-3.5 py-2.5 text-xs font-medium border-b-2 -mb-px whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer ${
             activeTab === 'overrides'
-              ? 'border-neutral-900 text-neutral-900 font-semibold'
-              : 'border-transparent text-neutral-500 hover:text-neutral-900'
+              ? 'border-[#2563eb] text-zinc-900 font-semibold'
+              : 'border-transparent text-zinc-500 hover:text-zinc-900'
           }`}
         >
           <CalendarIcon className="w-3.5 h-3.5" />
           <span>Date Overrides</span>
           {overrides.length > 0 && (
-            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-neutral-100 text-neutral-700 font-mono">
+            <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 text-[10px] font-mono tabular-nums">
               {overrides.length}
             </span>
           )}
         </button>
 
         <button
+          type="button"
           onClick={() => {
             setActiveTab('limits')
             setError('')
           }}
-          className={`px-4 py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer flex items-center space-x-2 ${
+          className={`px-3.5 py-2.5 text-xs font-medium border-b-2 -mb-px whitespace-nowrap inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer ${
             activeTab === 'limits'
-              ? 'border-neutral-900 text-neutral-900 font-semibold'
-              : 'border-transparent text-neutral-500 hover:text-neutral-900'
+              ? 'border-[#2563eb] text-zinc-900 font-semibold'
+              : 'border-transparent text-zinc-500 hover:text-zinc-900'
           }`}
         >
           <Shield className="w-3.5 h-3.5" />
-          <span>Booking Limits</span>
+          <span>Meeting Limits</span>
           {hostLimitEnabled && (
-            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-neutral-900 text-white font-mono">
+            <span className="px-1.5 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb] text-[10px] font-medium">
               On
             </span>
           )}
         </button>
       </div>
 
-      {user && (
-        <div className="p-3.5 rounded-lg bg-neutral-100 border border-neutral-200 flex items-center justify-between text-xs text-neutral-600">
-          <div className="flex items-center space-x-2">
-            <Globe className="w-4 h-4 text-neutral-500" />
-            <span>
-              Time zone: <strong className="text-neutral-900 font-medium">{user.timezone}</strong>
-            </span>
-          </div>
-          <span className="text-[11px] text-neutral-500">Slots will be calculated in this timezone</span>
-        </div>
-      )}
-
       {error && (
-        <div className="p-3.5 rounded-md border border-red-200 text-red-700 text-xs flex items-center space-x-2">
+        <div className="p-3.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {successMessage && (
-        <div className="p-3.5 rounded-md border border-emerald-200 text-gray-800 text-xs flex items-center space-x-2">
-          <Check className="w-4 h-4 shrink-0 text-emerald-600" />
+        <div className="p-3.5 rounded-md bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb] text-xs flex items-center gap-2">
+          <Check className="w-4 h-4 shrink-0" />
           <span>{successMessage}</span>
         </div>
       )}
 
       {activeTab === 'weekly' && (
-        <>
+        <div className="space-y-4">
+          {/* Timezone Row */}
+          <div className="bg-white border border-zinc-200 rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Globe className="w-4 h-4 text-zinc-500 mt-0.5 shrink-0" />
+              <div>
+                <label
+                  htmlFor="availability-timezone"
+                  className="text-[13px] font-medium text-zinc-900 block"
+                >
+                  Timezone
+                </label>
+                <p className="text-xs text-zinc-500">
+                  Booking slots for all meeting types are calculated in this timezone.
+                </p>
+              </div>
+            </div>
+            <select
+              id="availability-timezone"
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              className="h-9 px-3 bg-white border border-zinc-200 rounded-md text-xs font-mono text-zinc-900 focus:outline-none focus:border-[#2563eb] sm:min-w-[220px] cursor-pointer"
+            >
+              {timezoneOptions.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {loadingSchedule ? (
-            <div className="py-12 text-center text-neutral-500 text-sm">Loading availability...</div>
-          ) : (
-            <div className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-200 shadow-xs">
-              {schedule.map((day) => (
-                <div key={day.dayOfWeek} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start gap-4">
-                  <div className="w-32 flex items-center space-x-3 shrink-0 pt-1.5">
-                    <input
-                      type="checkbox"
-                      id={`day-${day.dayOfWeek}`}
-                      checked={day.isEnabled}
-                      onChange={() => toggleDay(day.dayOfWeek)}
-                      className="h-4 w-4 rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900 cursor-pointer"
-                    />
-                    <label
-                      htmlFor={`day-${day.dayOfWeek}`}
-                      className={`text-xs font-semibold cursor-pointer ${
-                        day.isEnabled ? 'text-neutral-900' : 'text-neutral-400'
-                      }`}
-                    >
-                      {day.dayName}
-                    </label>
-                  </div>
-
-                  <div className="flex-1">
-                    {!day.isEnabled ? (
-                      <p className="text-xs text-neutral-400 italic pt-1.5">Unavailable</p>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {day.intervals.map((interval, idx) => (
-                          <div key={idx} className="flex items-center space-x-2">
-                            <div className="flex items-center space-x-2">
-                              <div className="relative">
-                                <input
-                                  type="time"
-                                  value={interval.startTime}
-                                  onChange={(e) =>
-                                    updateInterval(day.dayOfWeek, idx, 'startTime', e.target.value)
-                                  }
-                                  className="h-9 px-2.5 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900 font-mono"
-                                />
-                              </div>
-
-                              <span className="text-neutral-400 text-xs">-</span>
-
-                              <div className="relative">
-                                <input
-                                  type="time"
-                                  value={interval.endTime}
-                                  onChange={(e) =>
-                                    updateInterval(day.dayOfWeek, idx, 'endTime', e.target.value)
-                                  }
-                                  className="h-9 px-2.5 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900 font-mono"
-                                />
-                              </div>
-                            </div>
-
-                            {day.intervals.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => removeInterval(day.dayOfWeek, idx)}
-                                className="w-8 h-8 rounded border border-neutral-200 text-neutral-500 hover:text-red-600 flex items-center justify-center transition-colors cursor-pointer"
-                                title="Remove interval"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            {idx === day.intervals.length - 1 && (
-                              <button
-                                type="button"
-                                onClick={() => addInterval(day.dayOfWeek)}
-                                className="h-8 px-2 rounded border border-neutral-200 hover:bg-neutral-50 text-neutral-600 text-xs font-medium flex items-center space-x-1 transition-colors cursor-pointer"
-                                title="Add another time interval"
-                              >
-                                <Plus className="w-3 h-3" />
-                                <span className="text-[11px]">Add</span>
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+            <div className="bg-white border border-zinc-200 rounded-lg divide-y divide-zinc-100">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="p-4 flex items-center gap-6">
+                  <div className="h-4 w-24 bg-zinc-100 rounded animate-pulse" />
+                  <div className="h-8 w-44 bg-zinc-100 rounded animate-pulse" />
                 </div>
               ))}
             </div>
+          ) : (
+            <WeeklyAvailabilityEditor schedule={schedule} onChange={setSchedule} />
           )}
-        </>
+
+          <div className="flex items-start gap-2 text-xs text-zinc-500 px-1">
+            <Info className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
+            <p>
+              Add multiple time intervals per day to block off breaks. Date overrides take priority over weekly hours for specific dates.
+            </p>
+          </div>
+        </div>
       )}
 
       {activeTab === 'overrides' && (
-        <div className="space-y-6">
-          <div className="bg-white border border-neutral-200 rounded-lg p-5 shadow-xs">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-900 mb-3">
-              Add Date Override
-            </h3>
+        <div className="space-y-5">
+          <div className="bg-white border border-zinc-200 rounded-lg p-5">
+            <h2 className="text-sm font-semibold text-zinc-900 mb-1">Add date override</h2>
+            <p className="text-xs text-zinc-500 mb-4">
+              Mark holidays as unavailable or set custom hours for a specific date.
+            </p>
+
             <form onSubmit={handleAddOverride} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                    Select Date
-                  </label>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1.5">Date</label>
                   <input
                     type="date"
                     required
                     value={overrideDate}
                     onChange={(e) => setOverrideDate(e.target.value)}
-                    className="w-full px-3 h-9 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900"
+                    className="w-full px-3 h-9 bg-white border border-zinc-200 rounded-md text-xs font-mono text-zinc-900 focus:outline-none focus:border-[#2563eb]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                    Availability Status
-                  </label>
-                  <div className="flex items-center space-x-4 h-9">
-                    <label className="flex items-center space-x-2 text-xs text-neutral-700 cursor-pointer">
+                  <label className="block text-xs font-medium text-zinc-700 mb-1.5">Status</label>
+                  <div className="flex items-center gap-4 h-9">
+                    <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
                       <input
                         type="radio"
                         name="overrideType"
                         checked={!overrideIsAvailable}
                         onChange={() => setOverrideIsAvailable(false)}
-                        className="text-neutral-900 focus:ring-neutral-900 cursor-pointer"
+                        className="accent-[#2563eb] cursor-pointer"
                       />
-                      <span>Unavailable (all day)</span>
+                      <span>Unavailable all day</span>
                     </label>
 
-                    <label className="flex items-center space-x-2 text-xs text-neutral-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
                       <input
                         type="radio"
                         name="overrideType"
                         checked={overrideIsAvailable}
                         onChange={() => setOverrideIsAvailable(true)}
-                        className="text-neutral-900 focus:ring-neutral-900 cursor-pointer"
+                        className="accent-[#2563eb] cursor-pointer"
                       />
                       <span>Custom hours</span>
                     </label>
@@ -595,83 +448,83 @@ export const Availability = () => {
               </div>
 
               {overrideIsAvailable && (
-                <div className="p-3 bg-neutral-50 rounded-md border border-neutral-200 flex items-center space-x-3">
-                  <span className="text-xs font-medium text-neutral-700">Available from:</span>
+                <div className="p-3 bg-zinc-50 rounded-md border border-zinc-200 flex flex-wrap items-center gap-2.5">
+                  <span className="text-xs font-medium text-zinc-600">Available hours:</span>
                   <input
                     type="time"
                     required
                     value={overrideStart}
                     onChange={(e) => setOverrideStart(e.target.value)}
-                    className="h-8 px-2 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 font-mono"
+                    className="h-8 px-2.5 bg-white border border-zinc-200 rounded-md text-xs text-zinc-900 font-mono focus:outline-none focus:border-[#2563eb]"
                   />
-                  <span className="text-neutral-400 text-xs">to</span>
+                  <span className="text-zinc-400 text-xs">–</span>
                   <input
                     type="time"
                     required
                     value={overrideEnd}
                     onChange={(e) => setOverrideEnd(e.target.value)}
-                    className="h-8 px-2 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 font-mono"
+                    className="h-8 px-2.5 bg-white border border-zinc-200 rounded-md text-xs text-zinc-900 font-mono focus:outline-none focus:border-[#2563eb]"
                   />
                 </div>
               )}
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pt-1">
                 <button
                   type="submit"
                   disabled={addingOverride}
-                  className="h-8 px-3.5 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md transition-colors disabled:opacity-50 cursor-pointer"
+                  className="h-8.5 px-3.5 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md transition-colors duration-150 disabled:opacity-50 cursor-pointer"
                 >
-                  {addingOverride ? 'Adding...' : 'Add Date Override'}
+                  {addingOverride ? 'Saving...' : 'Add Date Override'}
                 </button>
               </div>
             </form>
           </div>
 
-          <div>
-            <div className="mb-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-900">
-                Configured Overrides
-              </h3>
-            </div>
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold text-zinc-700">Configured overrides</h3>
 
             {loadingOverrides ? (
-              <div className="py-8 text-center text-neutral-500 text-xs">Loading overrides...</div>
+              <div className="bg-white border border-zinc-200 rounded-lg p-6">
+                <div className="h-4 w-48 bg-zinc-100 rounded animate-pulse" />
+              </div>
             ) : overrides.length === 0 ? (
-              <div className="bg-white border border-neutral-200 rounded-lg p-8 text-center shadow-xs">
-                <CalendarIcon className="w-6 h-6 text-neutral-400 mx-auto mb-2" />
-                <p className="text-xs text-neutral-500">No date-specific overrides added yet.</p>
+              <div className="bg-white border border-zinc-200 rounded-lg p-8 text-center">
+                <CalendarIcon className="w-5 h-5 text-zinc-400 mx-auto mb-2" />
+                <p className="text-xs text-zinc-500">No date-specific overrides configured yet.</p>
               </div>
             ) : (
-              <div className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-100 shadow-xs">
+              <div className="bg-white border border-zinc-200 rounded-lg divide-y divide-zinc-200/80">
                 {overrides.map((override) => (
                   <div
                     key={override.id}
-                    className="p-3.5 sm:p-4 flex items-center justify-between hover:bg-neutral-50 transition-colors"
+                    className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-zinc-50/70 transition-colors duration-150"
                   >
-                    <div className="flex items-center space-x-3">
-                      <div className="w-8 h-8 rounded-md bg-neutral-100 flex items-center justify-center text-neutral-600">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-md bg-zinc-100 flex items-center justify-center text-zinc-500">
                         <CalendarIcon className="w-4 h-4" />
                       </div>
                       <div>
-                        <p className="text-xs font-semibold text-neutral-900">
+                        <p className="text-xs font-semibold text-zinc-900">
                           {formatDisplayDate(override.date)}
                         </p>
-                        <p className="text-[11px] text-neutral-500">
+                        <p className="text-[11px] font-mono">
                           {override.isAvailable ? (
-                            <span className="text-emerald-700 font-medium">
-                              Custom hours: {override.startTime} - {override.endTime}
+                            <span className="text-[#2563eb]">
+                              Custom hours: {override.startTime} – {override.endTime}
                             </span>
                           ) : (
-                            <span className="text-red-700 font-medium">Unavailable</span>
+                            <span className="text-red-700 font-sans font-medium">Unavailable</span>
                           )}
                         </p>
                       </div>
                     </div>
 
                     <button
-                      onClick={() => handleDeleteOverride(override.id, override.date)}
-                      className="w-8 h-8 rounded border border-neutral-200 hover:border-red-200 text-neutral-500 hover:text-red-600 flex items-center justify-center transition-colors cursor-pointer"
+                      type="button"
+                      onClick={() => setDeleteOverrideTarget(override)}
+                      className="w-8 h-8 rounded-md border border-zinc-200 bg-white hover:border-red-200 hover:bg-red-50 text-zinc-500 hover:text-red-600 flex items-center justify-center transition-colors duration-150 cursor-pointer"
                       title="Delete override"
+                      aria-label={`Delete override for ${formatDisplayDate(override.date)}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -684,79 +537,83 @@ export const Availability = () => {
       )}
 
       {activeTab === 'limits' && (
-        <div className="bg-white border border-neutral-200 rounded-lg p-6 shadow-xs space-y-6">
+        <div className="bg-white border border-zinc-200 rounded-lg p-5 sm:p-6 space-y-5">
           <div>
-            <h2 className="text-sm font-semibold text-neutral-900 flex items-center space-x-2">
-              <Shield className="w-4 h-4 text-neutral-700" />
-              <span>Host-Level Booking Limits</span>
+            <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
+              <span>Daily meeting limit</span>
             </h2>
-            <p className="text-xs text-neutral-500 mt-0.5">
-              Set an overall limit across all your event types combined.
+            <p className="text-xs text-zinc-500 mt-1">
+              Cap the total number of confirmed meetings allowed per day across all your meeting types.
             </p>
           </div>
 
           {loadingLimits ? (
-            <div className="py-8 text-center text-neutral-500 text-xs">Loading booking limits...</div>
+            <div className="h-12 w-full bg-zinc-100 rounded animate-pulse" />
           ) : (
-            <form onSubmit={handleSaveHostLimits} className="space-y-6">
-              <div className="space-y-4">
-                <label className="flex items-center space-x-3 cursor-pointer">
+            <form onSubmit={handleSaveHostLimits} className="space-y-5">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hostLimitEnabled}
+                  onChange={(e) => setHostLimitEnabled(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-zinc-300 accent-[#2563eb] cursor-pointer"
+                />
+                <div>
+                  <span className="text-xs font-medium text-zinc-900">
+                    Enable host-wide daily meeting limit
+                  </span>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    When reached, no further slots are offered for that day in your timezone ({user?.timezone || 'UTC'}).
+                  </p>
+                </div>
+              </label>
+
+              {hostLimitEnabled && (
+                <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-md flex flex-wrap items-center gap-2.5">
+                  <span className="text-xs text-zinc-700 font-medium">Allow at most</span>
                   <input
-                    type="checkbox"
-                    checked={hostLimitEnabled}
-                    onChange={(e) => setHostLimitEnabled(e.target.checked)}
-                    className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900"
+                    type="number"
+                    min="1"
+                    max="1000"
+                    value={hostMaxBookingsCount}
+                    onChange={(e) =>
+                      setHostMaxBookingsCount(Math.max(1, parseInt(e.target.value, 10) || 1))
+                    }
+                    className="w-20 px-2.5 h-8.5 bg-white border border-zinc-200 rounded-md text-xs font-mono tabular-nums text-zinc-900 focus:outline-none focus:border-[#2563eb]"
                   />
-                  <div>
-                    <span className="text-xs font-medium text-neutral-900">Enable host-wide daily booking limit</span>
-                    <p className="text-[11px] text-neutral-500">
-                      When enabled, your calendar will automatically close once this daily limit is reached across all your event types.
-                    </p>
-                  </div>
-                </label>
+                  <span className="text-xs text-zinc-700 font-medium">meetings per day</span>
+                </div>
+              )}
 
-                {hostLimitEnabled && (
-                  <div className="p-4 bg-neutral-50 border border-neutral-200 rounded-md space-y-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="text-xs text-neutral-700 font-medium">Allow maximum:</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="1000"
-                        value={hostMaxBookingsCount}
-                        onChange={(e) => setHostMaxBookingsCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                        className="w-24 px-3 h-9 bg-white border border-neutral-300 rounded-md text-xs text-neutral-900 focus:outline-none focus:border-neutral-900"
-                      />
-                      <span className="text-xs text-neutral-700 font-medium">bookings per day</span>
-                    </div>
-                    <p className="text-[11px] text-neutral-500">
-                      Counts all confirmed bookings across all your active event types in your timezone ({user?.timezone || 'UTC'}).
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-4 border-t border-neutral-200 flex justify-end">
+              <div className="pt-4 border-t border-zinc-200 flex justify-end">
                 <button
                   type="submit"
                   disabled={savingLimits}
-                  className="inline-flex items-center justify-center space-x-2 h-9 px-4 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-medium rounded-md transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-4 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-medium rounded-md transition-colors duration-150 disabled:opacity-50 cursor-pointer"
                 >
-                  {savingLimits ? (
-                    <span>Saving...</span>
-                  ) : (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Save Booking Limits</span>
-                    </>
-                  )}
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{savingLimits ? 'Saving...' : 'Save Limit'}</span>
                 </button>
               </div>
             </form>
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteOverrideTarget)}
+        title="Remove date override?"
+        description={
+          deleteOverrideTarget
+            ? `Your weekly schedule will apply again for ${formatDisplayDate(deleteOverrideTarget.date)}.`
+            : ''
+        }
+        confirmLabel="Remove"
+        destructive
+        loading={deletingOverride}
+        onConfirm={handleConfirmDeleteOverride}
+        onCancel={() => setDeleteOverrideTarget(null)}
+      />
     </div>
   )
 }
-
